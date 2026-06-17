@@ -21,30 +21,39 @@ backup_if_real() {
   fi
 }
 
-# prune_stale_backups [days]
-# Removes WSK-created backups older than <days> (default $WSK_BACKUP_RETENTION_DAYS
-# or 30) so they don't accumulate over time. Targets only WSK's own dated backup
-# artifacts in $HOME:
-#   .claude.wsk-backup-*   fix-claude profile snapshots (directories)
-#   *.bak.*                dotfile backups (.zshrc/.gitconfig/etc — files)
+# prune_stale_backups [keep]
+# Keeps only the newest <keep> WSK backups (default $WSK_BACKUP_KEEP or 3) and
+# deletes older ones so they rotate instead of accumulating. Applies to:
+#   ~/.claude.wsk-backup-*   profile snapshots — newest <keep> kept overall
+#   ~/.*.bak.*               dotfile backups   — newest <keep> kept PER base file
+# Backup names are timestamped (YYYYMMDD-HHMMSS) so a reverse lexicographic sort
+# is newest-first; `tail -n +<keep+1>` yields the older overflow to delete.
 # The pre-WSK safety net ~/.claude-backup-original is intentionally NEVER pruned.
 # Idempotent and non-fatal.
 prune_stale_backups() {
-  local days="${1:-${WSK_BACKUP_RETENTION_DAYS:-30}}"
-  local removed=0 b
+  local keep="${1:-${WSK_BACKUP_KEEP:-3}}"
+  local removed=0 f base
 
-  while IFS= read -r b; do
-    [[ -n "$b" ]] || continue
-    if rm -rf "$b" 2>/dev/null; then removed=$((removed + 1)); fi
-  done < <(find "$HOME" -maxdepth 1 -name '.claude.wsk-backup-*' -mtime "+${days}" 2>/dev/null)
+  # Profile snapshots: keep newest <keep>, delete the overflow.
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    if rm -rf "$f" 2>/dev/null; then removed=$((removed + 1)); fi
+  done < <(find "$HOME" -maxdepth 1 -name '.claude.wsk-backup-*' 2>/dev/null \
+            | sort -r | tail -n "+$((keep + 1))")
 
-  while IFS= read -r b; do
-    [[ -n "$b" ]] || continue
-    if rm -f "$b" 2>/dev/null; then removed=$((removed + 1)); fi
-  done < <(find "$HOME" -maxdepth 1 -type f -name '*.bak.*' -mtime "+${days}" 2>/dev/null)
+  # Dotfile backups: keep newest <keep> per base file name (.zshrc, .gitconfig…).
+  while IFS= read -r base; do
+    [[ -n "$base" ]] || continue
+    while IFS= read -r f; do
+      [[ -n "$f" ]] || continue
+      if rm -f "$f" 2>/dev/null; then removed=$((removed + 1)); fi
+    done < <(find "$HOME" -maxdepth 1 -type f -path "${base}.bak.*" 2>/dev/null \
+              | sort -r | tail -n "+$((keep + 1))")
+  done < <(find "$HOME" -maxdepth 1 -type f -name '*.bak.*' 2>/dev/null \
+            | awk '{ sub(/\.bak\.[0-9-]+$/, ""); print }' | sort -u)
 
   if [[ "$removed" -gt 0 ]]; then
-    log_info "Pruned ${removed} WSK backup(s) older than ${days} days."
+    log_info "Pruned ${removed} old WSK backup(s), keeping newest ${keep}."
   fi
   return 0
 }

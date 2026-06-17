@@ -29,8 +29,8 @@ run_update() {
   # Refresh /usr/local/bin/wsk wrapper to point at current WSK_DIR.
   _wsk_write_wrapper 2>/dev/null || true
 
-  # Prune WSK backups older than the retention window (default 30 days) so they
-  # don't accumulate. Runs on every update; honors $WSK_BACKUP_RETENTION_DAYS.
+  # Rotate WSK backups, keeping only the newest few (default 3) so they don't
+  # accumulate. Runs on every update; honors $WSK_BACKUP_KEEP.
   prune_stale_backups
 
   # 2) Upgrade the CLI toolbelt.
