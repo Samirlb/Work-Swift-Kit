@@ -234,6 +234,40 @@ ${ma_end}"
     ' "$md_file" > "$_tmp_strip" && mv "$_tmp_strip" "$md_file"
   fi
 
+  # Relocate the gentle-ai:sdd-orchestrator block into an on-demand skill.
+  # The ~23KB SDD/Agent-Teams orchestration is loaded in EVERY session and every
+  # sub-agent yet invoked rarely. Moving it to skills/sdd-orchestrator/SKILL.md
+  # lets Claude load it on demand (by description match) and trims ~6k tokens per
+  # session. Marker-based + idempotent: only re-relocates if gentle-ai
+  # regenerated the block on its last sync.
+  local _sdd_open='<!-- gentle-ai:sdd-orchestrator -->'
+  local _sdd_close='<!-- /gentle-ai:sdd-orchestrator -->'
+  if grep -qF "$_sdd_open" "$md_file" 2>/dev/null; then
+    local _skill_dir="${cfg_dir}/skills/sdd-orchestrator"
+    local _sdd_body
+    _sdd_body="$(awk -v o="$_sdd_open" -v c="$_sdd_close" '
+      index($0, o) { grab=1; next }
+      index($0, c) { grab=0; next }
+      grab { print }
+    ' "$md_file")"
+    mkdir -p "$_skill_dir"
+    {
+      printf -- '---\n'
+      printf 'name: sdd-orchestrator\n'
+      printf 'description: %s\n' 'SDD (Spec-Driven Development) and Agent Teams orchestration — delegation rules, SDD workflow phases, artifact stores (engram/openspec), execution/delivery strategy, model assignments, and sub-agent context protocol. Load BEFORE any SDD work: /sdd-new, /sdd-ff, /sdd-continue, /sdd-explore, /sdd-status, /sdd-apply, /sdd-verify, /sdd-archive, "agent teams", multi-agent orchestration, or coordinating sub-agents across SDD phases.'
+      printf -- '---\n\n'
+      printf '%s\n' "$_sdd_body"
+    } > "${_skill_dir}/SKILL.md"
+    local _tmp_sdd
+    _tmp_sdd="$(mktemp)"
+    awk -v o="$_sdd_open" -v c="$_sdd_close" '
+      index($0, o) { skip=1; next }
+      skip && index($0, c) { skip=0; next }
+      skip { next }
+      { print }
+    ' "$md_file" > "$_tmp_sdd" && mv "$_tmp_sdd" "$md_file"
+  fi
+
   # Append @RTK.md import if RTK.md exists in the same dir and the line is absent.
   if [[ -f "${cfg_dir}/RTK.md" ]] && ! grep -qF '@RTK.md' "$md_file" 2>/dev/null; then
     printf '\n@RTK.md\n' >> "$md_file"
