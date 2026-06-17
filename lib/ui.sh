@@ -15,7 +15,7 @@ WSK_WARN=214     # amber   — updates-available line
 WSK_FAINT=240    # faint   — hints
 
 # Single source of truth for the version shown in the header.
-WSK_VERSION="${WSK_VERSION:-0.4.2}"
+WSK_VERSION="${WSK_VERSION:-0.4.3}"
 
 # ── Primitives ────────────────────────────────────────────────────────
 ui_input() {

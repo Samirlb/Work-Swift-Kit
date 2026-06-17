@@ -715,6 +715,9 @@ run_ai_update() {
 run_fix_claude() {
   local dot="$HOME/.claude"
 
+  # Prune old backups before creating a fresh one, so they don't pile up.
+  prune_stale_backups
+
   ui_subhead "~/.claude cleanup"
   if [[ -L "$dot" ]]; then
     local target

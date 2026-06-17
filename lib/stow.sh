@@ -21,6 +21,34 @@ backup_if_real() {
   fi
 }
 
+# prune_stale_backups [days]
+# Removes WSK-created backups older than <days> (default $WSK_BACKUP_RETENTION_DAYS
+# or 30) so they don't accumulate over time. Targets only WSK's own dated backup
+# artifacts in $HOME:
+#   .claude.wsk-backup-*   fix-claude profile snapshots (directories)
+#   *.bak.*                dotfile backups (.zshrc/.gitconfig/etc — files)
+# The pre-WSK safety net ~/.claude-backup-original is intentionally NEVER pruned.
+# Idempotent and non-fatal.
+prune_stale_backups() {
+  local days="${1:-${WSK_BACKUP_RETENTION_DAYS:-30}}"
+  local removed=0 b
+
+  while IFS= read -r b; do
+    [[ -n "$b" ]] || continue
+    if rm -rf "$b" 2>/dev/null; then removed=$((removed + 1)); fi
+  done < <(find "$HOME" -maxdepth 1 -name '.claude.wsk-backup-*' -mtime "+${days}" 2>/dev/null)
+
+  while IFS= read -r b; do
+    [[ -n "$b" ]] || continue
+    if rm -f "$b" 2>/dev/null; then removed=$((removed + 1)); fi
+  done < <(find "$HOME" -maxdepth 1 -type f -name '*.bak.*' -mtime "+${days}" 2>/dev/null)
+
+  if [[ "$removed" -gt 0 ]]; then
+    log_info "Pruned ${removed} WSK backup(s) older than ${days} days."
+  fi
+  return 0
+}
+
 # inject_zshrc_block — splice the rendered WSK fragment into ~/.zshrc between
 # managed markers instead of replacing the file. Idempotent: re-running strips
 # the old block and writes a fresh one, preserving all user content around it.

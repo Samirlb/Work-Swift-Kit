@@ -29,6 +29,10 @@ run_update() {
   # Refresh /usr/local/bin/wsk wrapper to point at current WSK_DIR.
   _wsk_write_wrapper 2>/dev/null || true
 
+  # Prune WSK backups older than the retention window (default 30 days) so they
+  # don't accumulate. Runs on every update; honors $WSK_BACKUP_RETENTION_DAYS.
+  prune_stale_backups
+
   # 2) Upgrade the CLI toolbelt.
   if ui_confirm "Upgrade CLI tools (gum, stow, fzf, base packages)?"; then
     ui_spin "brew update..." brew update
