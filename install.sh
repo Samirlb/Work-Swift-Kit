@@ -146,6 +146,7 @@ COMMANDS
   ai               Install or re-configure AI frameworks for all accounts
   ai-update        Sync gentle-ai for all accounts; --upgrade upgrades binary first
   sync             Run gentle-ai sync for every gentle-ai account
+  codegraph-index  Build/refresh the codegraph index for a project (default: cwd)
   fix-claude       Remove ~/.claude symlink and patch CLAUDE.md for all gentle-ai accounts
   fix-git          Convert https github remotes to per-account SSH aliases (dry-run by default)
   relink           Re-render and re-link dotfiles without re-collecting accounts
@@ -170,6 +171,7 @@ dispatch() {
     ai)            run_ai ;;
     ai-update)     run_ai_update_cmd "${@:2}" ;;
     sync)          run_sync ;;
+    codegraph-index) run_codegraph_index "${@:2}" ;;
     version|-v|--version) echo "wsk ${WSK_VERSION}" ;;
     help|-h|--help)       run_help ;;
     *)             return 1 ;;
@@ -184,7 +186,7 @@ if [[ "$COMMAND" != "menu" ]]; then
     log_success "Done."
     exit 0
   fi
-  echo "Usage: wsk [setup|accounts|terminals|relink|doctor|fix-claude|update|ai|sync]" >&2
+  echo "Usage: wsk [setup|accounts|terminals|relink|doctor|fix-claude|update|ai|sync|codegraph-index]" >&2
   exit 1
 fi
 

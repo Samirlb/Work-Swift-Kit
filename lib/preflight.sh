@@ -8,8 +8,6 @@ set -euo pipefail
 # require_state <flag>...
 # Validates one or more state flags before a flow runs. Supported flags:
 #   accounts — WSK_ACCOUNTS is non-empty
-#   rendered — ${WSK_DIR}/.rendered/ directory exists and is non-empty
-#   linked   — stow/.gitconfig symlink target exists in $HOME
 # Emits check_warn + remediation hint for each unmet condition.
 # Returns 0 if ALL conditions pass; non-zero on first failure.
 # ---------------------------------------------------------------------------
@@ -22,19 +20,6 @@ require_state() {
         if [[ -n "${WSK_ACCOUNTS+x}" ]]; then _count="${#WSK_ACCOUNTS[@]}"; fi
         if [[ "$_count" -eq 0 ]]; then
           check_warn "No accounts configured — run: wsk accounts"
-          return 1
-        fi
-        ;;
-      rendered)
-        local rendered_dir="${WSK_DIR}/.rendered"
-        if [[ ! -d "$rendered_dir" ]] || [[ -z "$(ls -A "$rendered_dir" 2>/dev/null)" ]]; then
-          check_warn "Dotfiles not yet rendered — run: wsk relink"
-          return 1
-        fi
-        ;;
-      linked)
-        if [[ ! -f "$HOME/.gitconfig" ]] && [[ ! -L "$HOME/.gitconfig" ]]; then
-          check_warn "Dotfiles not linked — run: wsk relink"
           return 1
         fi
         ;;

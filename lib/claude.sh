@@ -299,6 +299,34 @@ install_codegraph() {
 }
 
 # ---------------------------------------------------------------------------
+# run_codegraph_index [path]
+# Seed or refresh the codegraph index for a project (default: current dir).
+# Closes the gap where WSK registers the codegraph MCP server per account but
+# never builds an index, so a project shows empty code intelligence until it is
+# first opened. `init` builds a fresh index (.codegraph/); `index` refreshes an
+# existing one. Idempotent and safe to re-run.
+# ---------------------------------------------------------------------------
+run_codegraph_index() {
+  local target="${1:-$PWD}"
+
+  if ! command -v codegraph &>/dev/null; then
+    log_error "codegraph not installed — run: wsk ai"
+    return 1
+  fi
+  if [[ ! -d "$target" ]]; then
+    log_error "Not a directory: ${target}"
+    return 1
+  fi
+
+  if [[ -d "${target}/.codegraph" ]]; then
+    ui_spin "Refreshing codegraph index (${target})..." codegraph index "$target"
+  else
+    ui_spin "Building codegraph index (${target})..." codegraph init "$target"
+  fi
+  check_pass "codegraph index ready: ${target}"
+}
+
+# ---------------------------------------------------------------------------
 # _write_context7_mcp_config <account> <cfg_dir>
 # Registers the context7 MCP server for the given account.
 # Target file: $cfg_dir/.claude.json (user-scope MCP, NOT .mcp.json).
