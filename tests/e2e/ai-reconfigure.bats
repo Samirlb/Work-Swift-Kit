@@ -337,11 +337,12 @@ STUB
 }
 
 # ===========================================================================
-# Scenario 8: reconfigure accepted, pre-existing rtk hook + caveman + codegraph
-#              → all three re-wired after reconfigure
+# Scenario 8: reconfigure accepted, pre-existing rtk hook + caveman + a legacy
+#              codegraph MCP entry → rtk + caveman re-wired and codegraph is
+#              migrated to codebase-memory-mcp after reconfigure
 # ===========================================================================
 
-@test "reconfigure accepted — rtk hook, caveman, codegraph re-wired after reconfigure" {
+@test "reconfigure accepted — rtk hook, caveman re-wired and codegraph migrated to codebase-memory-mcp" {
   seed_account "work" "Work" "Jane" "jane@work.com" "janew" "$HOME/projects/work" "id_work"
   printf '\nAI_FRAMEWORK=gentle-ai\n' >> "${WSK_ACCOUNTS_DIR}/work.env"
   local cfg_dir="$HOME/.claude-work"
@@ -391,13 +392,13 @@ exit 0
 STUB
   chmod +x "$WSK_STUB_BIN/rtk"
 
-  # Add codegraph stub.
-  cat > "$WSK_STUB_BIN/codegraph" <<'STUB'
+  # Add codebase-memory-mcp stub (signals the new binary is present on PATH).
+  cat > "$WSK_STUB_BIN/codebase-memory-mcp" <<'STUB'
 #!/usr/bin/env bash
-echo "codegraph $*" >> "${WSK_STUB_LOG:-/dev/null}"
+echo "codebase-memory-mcp $*" >> "${WSK_STUB_LOG:-/dev/null}"
 exit 0
 STUB
-  chmod +x "$WSK_STUB_BIN/codegraph"
+  chmod +x "$WSK_STUB_BIN/codebase-memory-mcp"
 
   # claude stub for `claude mcp add`.
   cat > "$WSK_STUB_BIN/claude" <<'STUB'
@@ -455,23 +456,24 @@ STUB
   # caveman plugin must be re-enabled in settings.json.
   grep -q '"caveman@caveman"' "$settings" || { echo "ASSERT FAILED: caveman plugin missing after reconfigure" >&2; cat "$settings" >&2; return 1; }
 
-  # codegraph MCP must be re-registered in .claude.json.
+  # The legacy codegraph entry must be re-wired as codebase-memory-mcp.
   local claude_json="$cfg_dir/.claude.json"
   [[ -f "$claude_json" ]] || { echo "ASSERT FAILED: .claude.json missing after reconfigure" >&2; return 1; }
-  grep -q '"codegraph"' "$claude_json" || { echo "ASSERT FAILED: codegraph MCP missing after reconfigure" >&2; cat "$claude_json" >&2; return 1; }
+  grep -q '"codebase-memory-mcp"' "$claude_json" || { echo "ASSERT FAILED: codebase-memory-mcp MCP missing after reconfigure" >&2; cat "$claude_json" >&2; return 1; }
 }
 
 # ===========================================================================
-# Scenario 9: account that never had codegraph — reconfigure does NOT add it
+# Scenario 9: account that never had an MCP server — reconfigure does NOT add
+#              codebase-memory-mcp
 # ===========================================================================
 
-@test "reconfigure accepted — account without codegraph does NOT get codegraph added" {
+@test "reconfigure accepted — account without an MCP server does NOT get codebase-memory-mcp added" {
   seed_account "work" "Work" "Jane" "jane@work.com" "janew" "$HOME/projects/work" "id_work"
   printf '\nAI_FRAMEWORK=gentle-ai\n' >> "${WSK_ACCOUNTS_DIR}/work.env"
   local cfg_dir="$HOME/.claude-work"
   mkdir -p "$cfg_dir"
 
-  # Pre-populate settings.json with rtk only — no codegraph in .claude.json.
+  # Pre-populate settings.json with rtk only — no MCP server in .claude.json.
   cat > "$cfg_dir/settings.json" <<'JSON'
 {
   "hooks": {
@@ -482,7 +484,7 @@ STUB
 }
 JSON
 
-  # No .claude.json at all (account never had codegraph).
+  # No .claude.json at all (account never had an MCP server).
 
   # gentle-ai stub: uninstall wipes settings.json.
   cat > "$WSK_STUB_BIN/gentle-ai" <<'STUB'
@@ -496,14 +498,14 @@ exit 0
 STUB
   chmod +x "$WSK_STUB_BIN/gentle-ai"
 
-  # codegraph stub present on PATH (binary exists globally, but was NOT registered
-  # for this account — the fix must NOT add it).
-  cat > "$WSK_STUB_BIN/codegraph" <<'STUB'
+  # codebase-memory-mcp stub present on PATH (binary exists globally, but was NOT
+  # registered for this account — the fix must NOT add it).
+  cat > "$WSK_STUB_BIN/codebase-memory-mcp" <<'STUB'
 #!/usr/bin/env bash
-echo "codegraph $*" >> "${WSK_STUB_LOG:-/dev/null}"
+echo "codebase-memory-mcp $*" >> "${WSK_STUB_LOG:-/dev/null}"
 exit 0
 STUB
-  chmod +x "$WSK_STUB_BIN/codegraph"
+  chmod +x "$WSK_STUB_BIN/codebase-memory-mcp"
 
   # rtk stub present.
   cat > "$WSK_STUB_BIN/rtk" <<'STUB'
@@ -554,10 +556,11 @@ STUB
     install_ai_framework 'work' 2>&1 || true
   " 2>&1
 
-  # codegraph must NOT have been registered (it was not present before uninstall).
+  # codebase-memory-mcp must NOT have been registered (no MCP server was present
+  # before uninstall).
   local claude_json="$cfg_dir/.claude.json"
-  if [[ -f "$claude_json" ]] && grep -q '"codegraph"' "$claude_json" 2>/dev/null; then
-    echo "ASSERT FAILED: codegraph was added but account never had it before reconfigure" >&2
+  if [[ -f "$claude_json" ]] && grep -q '"codebase-memory-mcp"' "$claude_json" 2>/dev/null; then
+    echo "ASSERT FAILED: codebase-memory-mcp was added but account never had an MCP server before reconfigure" >&2
     cat "$claude_json" >&2
     return 1
   fi

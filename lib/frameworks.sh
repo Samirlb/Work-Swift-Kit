@@ -407,7 +407,7 @@ install_ai_framework() {
   # Post-reconfigure re-wiring
   # When _force_install=1, gentle-ai uninstall wiped per-account settings.json
   # and .claude.json.  The global-binary guards on install_rtk / install_caveman
-  # / install_codegraph would skip re-wiring because the binaries are still
+  # / install_codebase_memory would skip re-wiring because the binaries are still
   # present on PATH.  Re-run the idempotent per-account wiring functions
   # directly so rtk hook, caveman plugin, and MCP registrations are restored.
   # ---------------------------------------------------------------------------
@@ -432,9 +432,10 @@ install_ai_framework() {
       while IFS= read -r _srv; do
         [[ -z "$_srv" ]] && continue
         case "$_srv" in
-          codegraph)
-            if command -v codegraph &>/dev/null; then
-              _write_codegraph_mcp_config "$acct" "$cfg_dir"
+          codebase-memory-mcp|codegraph)
+            # codegraph is the legacy key — migrate it to codebase-memory-mcp.
+            if [[ -x "$(_codebase_memory_bin)" ]] || command -v codebase-memory-mcp &>/dev/null; then
+              _write_codebase_memory_mcp_config "$acct" "$cfg_dir"
             fi
             ;;
           context7)
@@ -454,7 +455,7 @@ install_ai_framework() {
 # ---------------------------------------------------------------------------
 # run_ai_for_all_accounts
 # Shared per-account loop used by run_full_setup, the menu, and wsk ai.
-# For each account: installs the framework, optionally installs codegraph,
+# For each account: installs the framework, optionally installs codebase-memory-mcp,
 # then installs curated skills.
 # ---------------------------------------------------------------------------
 run_ai_for_all_accounts() {
@@ -484,8 +485,8 @@ run_ai_for_all_accounts() {
       framework="$(grep '^AI_FRAMEWORK=' "$env_file" 2>/dev/null | cut -d= -f2- || true)"
     fi
 
-    if ui_confirm "Install codegraph for ${acct}?"; then
-      install_codegraph "$acct"
+    if ui_confirm "Install codebase-memory-mcp (code intelligence) for ${acct}?"; then
+      install_codebase_memory "$acct"
     fi
 
     if ui_confirm "Install context7 MCP (up-to-date library docs) for ${acct}?"; then
@@ -757,6 +758,23 @@ run_fix_claude() {
     local _stale="${_mig_cfg}/.mcp.json"
     local _target="${_mig_cfg}/.claude.json"
 
+    # codegraph → codebase-memory-mcp migration (always runs, .claude.json only).
+    # Replaces a legacy codegraph MCP entry with codebase-memory-mcp so existing
+    # installs converge on the new code-intelligence server. Idempotent.
+    if [[ -f "$_target" ]] && command -v jq &>/dev/null \
+       && grep -q '"codegraph"' "$_target" 2>/dev/null; then
+      local _cbm_bin _cbm_tmp
+      _cbm_bin="$(_codebase_memory_bin)"
+      _cbm_tmp="$(mktemp)"
+      jq --arg cmd "$_cbm_bin" \
+         'if (.mcpServers."codebase-memory-mcp" | not)
+          then .mcpServers."codebase-memory-mcp" = {command: $cmd, args: []}
+          else . end
+          | del(.mcpServers.codegraph)' \
+        "$_target" > "$_cbm_tmp" && mv "$_cbm_tmp" "$_target"
+      check_pass "${_mig_acct}: migrated codegraph MCP → codebase-memory-mcp"
+    fi
+
     if [[ ! -f "$_stale" ]]; then
       check_pass "${_mig_acct}: no stale .mcp.json"
       continue
@@ -771,15 +789,13 @@ run_fix_claude() {
     [[ -f "$_target" ]] || printf '{"mcpServers":{}}\n' > "$_target"
 
     # Merge each mcpServers entry from .mcp.json into .claude.json (idempotent).
-    # Normalize legacy codegraph args afterwards: old WSK wrote `codegraph mcp`,
-    # which is not a valid subcommand in codegraph >= 0.9 — the MCP server
-    # starts with `codegraph serve --mcp`.
+    # Drop the legacy codegraph entry on the way through — it is superseded by
+    # codebase-memory-mcp (migrated above), so re-importing it from a stale
+    # .mcp.json would resurrect a server we just removed.
     local _tmp
     _tmp="$(mktemp)"
     jq -s '.[0].mcpServers as $old | .[1] | .mcpServers = ($old + (.mcpServers // {}))
-           | if (.mcpServers.codegraph.command // "") == "codegraph"
-             then .mcpServers.codegraph.args = ["serve","--mcp"]
-             else . end' \
+           | del(.mcpServers.codegraph)' \
       "$_stale" "$_target" > "$_tmp" && mv "$_tmp" "$_target"
 
     # Rename stale file (do not delete)

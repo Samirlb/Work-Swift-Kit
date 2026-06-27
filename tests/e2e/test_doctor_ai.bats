@@ -223,7 +223,7 @@ teardown() {
   mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_personal"
   echo "AI_FRAMEWORK=gsd" >> "${WSK_ACCOUNTS_DIR}/personal.env"
   # gsd is not on PATH (no stub added for get-shit-done-cc or gsd)
-  stub_absent codegraph
+  codebase_memory_absent
 
   local out
   out=$(_run_doctor_iso "
@@ -287,13 +287,13 @@ teardown() {
 }
 
 # ===========================================================================
-# Codegraph section
+# codebase-memory-mcp section
 # ===========================================================================
 
-@test "Codegraph section: check_pass when codegraph is installed" {
+@test "codebase-memory-mcp section: check_pass when codebase-memory-mcp is installed" {
   seed_account "work" "Work" "Jane" "jane@work.com" "jane" "$HOME/projects" "id_work"
   mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
-  stub_present codegraph
+  codebase_memory_present
 
   local out
   out=$(_run_doctor_iso "
@@ -308,13 +308,13 @@ teardown() {
     export WSK_PKG_MGR=brew
   ")
 
-  echo "$out" | grep -q 'codegraph installed'
+  echo "$out" | grep -q 'codebase-memory-mcp installed'
 }
 
-@test "Codegraph section: check_warn when codegraph is absent" {
+@test "codebase-memory-mcp section: check_warn when codebase-memory-mcp is absent" {
   seed_account "work" "Work" "Jane" "jane@work.com" "jane" "$HOME/projects" "id_work"
   mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
-  stub_absent codegraph
+  codebase_memory_absent
 
   local out
   out=$(_run_doctor_iso "
@@ -329,7 +329,7 @@ teardown() {
     export WSK_PKG_MGR=brew
   ")
 
-  echo "$out" | grep -q 'codegraph not installed (optional)'
+  echo "$out" | grep -q 'codebase-memory-mcp not installed (optional)'
 }
 
 # ===========================================================================

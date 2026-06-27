@@ -344,7 +344,7 @@ _install_all_default_shims() {
   # Includes package-manager helpers, CLI tools that tests stub_absent/stub_present,
   # and toolchain binaries that lib code calls directly (fzf, envsubst, gettext).
   # Note: git, jq, sd, stow have special-behaviour shims above and are excluded here.
-  for _stub_name in npm pnpm corepack claude gentle-ai codegraph winget apt-get dnf pacman gh fzf rg bat eza fd starship zoxide tree envsubst gettext; do
+  for _stub_name in npm pnpm corepack claude gentle-ai codegraph codebase-memory-mcp winget apt-get dnf pacman gh fzf rg bat eza fd starship zoxide tree envsubst gettext; do
     _upper="$(echo "$_stub_name" | tr '[:lower:]-' '[:upper:]_')"
     _write_shim "$_stub_name" "$_upper"
   done
@@ -364,6 +364,8 @@ claude_present()    { stub_present claude; }
 claude_absent()     { stub_absent claude; }
 codegraph_present() { stub_present codegraph; }
 codegraph_absent()  { stub_absent codegraph; }
+codebase_memory_present() { stub_present codebase-memory-mcp; }
+codebase_memory_absent()  { stub_absent codebase-memory-mcp; }
 npx_present()       { stub_present npx; }
 npx_absent()        { stub_absent npx; }
 gentle_ai_present() { stub_present gentle-ai; }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# claude.sh — Claude Code and codegraph installers, per-account MCP config writer.
+# claude.sh — Claude Code and codebase-memory-mcp installers, per-account MCP config writer.
 # Depends on: lib/log.sh, lib/ui.sh, lib/os.sh (WSK_OS), lib/node.sh (node prereq).
 
 # Guard against double-source.
@@ -33,36 +33,53 @@ install_claude_code() {
 }
 
 # ---------------------------------------------------------------------------
-# _write_codegraph_mcp_config <account> <cfg_dir>
-# Registers the codegraph MCP server for the given account.
+# _codebase_memory_bin
+# Resolves the codebase-memory-mcp binary path. The official installer drops it
+# at ~/.local/bin, which is NOT guaranteed to be on Claude Code's PATH when it
+# spawns MCP servers — so MCP entries must use an absolute command. Prefer a
+# PATH hit (custom installs) and fall back to the documented install location.
+# ---------------------------------------------------------------------------
+_codebase_memory_bin() {
+  command -v codebase-memory-mcp 2>/dev/null || printf '%s\n' "${HOME}/.local/bin/codebase-memory-mcp"
+}
+
+# ---------------------------------------------------------------------------
+# _write_codebase_memory_mcp_config <account> <cfg_dir>
+# Registers the codebase-memory-mcp MCP server for the given account.
 # Target file: $cfg_dir/.claude.json (user-scope MCP, NOT .mcp.json).
 # Claude Code reads MCP servers from .claude.json under mcpServers; .mcp.json
 # is project-scope only (repo root) and is never read from a config dir.
 #
-# Primary path: CLAUDE_CONFIG_DIR="$cfg_dir" claude mcp add --scope user codegraph
+# The server is a stdio MCP that takes no arguments; it is registered with the
+# ABSOLUTE binary path (see _codebase_memory_bin) so Claude can launch it even
+# when ~/.local/bin is absent from its PATH.
+#
+# Primary path: CLAUDE_CONFIG_DIR="$cfg_dir" claude mcp add --scope user codebase-memory-mcp
 #   (requires claude CLI on PATH; writes to .claude.json automatically).
 # Fallback:     jq-merge entry into .claude.json (creates file if absent).
-# Idempotent:   skips if "codegraph" key already present in .claude.json.
+# Idempotent:   skips if "codebase-memory-mcp" key already present in .claude.json.
 # ---------------------------------------------------------------------------
-_write_codegraph_mcp_config() {
+_write_codebase_memory_mcp_config() {
   local acct="$1" cfg_dir="$2"
   local claude_json="${cfg_dir}/.claude.json"
+  local cbm_bin
+  cbm_bin="$(_codebase_memory_bin)"
 
   mkdir -p "$cfg_dir"
 
   # Idempotency: already registered in .claude.json?
-  if [[ -f "$claude_json" ]] && grep -q '"codegraph"' "$claude_json" 2>/dev/null; then
-    check_pass "${acct}: codegraph MCP already configured"
+  if [[ -f "$claude_json" ]] && grep -q '"codebase-memory-mcp"' "$claude_json" 2>/dev/null; then
+    check_pass "${acct}: codebase-memory-mcp MCP already configured"
     return 0
   fi
 
-  local codegraph_entry
-  codegraph_entry='{"command":"codegraph","args":["serve","--mcp"]}'
+  local cbm_entry
+  cbm_entry="$(printf '{"command":"%s","args":[]}' "$cbm_bin")"
 
   # Primary path: use claude CLI with CLAUDE_CONFIG_DIR
   if command -v claude &>/dev/null; then
-    CLAUDE_CONFIG_DIR="$cfg_dir" claude mcp add --scope user codegraph -- codegraph serve --mcp
-    check_pass "${acct}: codegraph MCP registered (claude mcp add)"
+    CLAUDE_CONFIG_DIR="$cfg_dir" claude mcp add --scope user codebase-memory-mcp -- "$cbm_bin"
+    check_pass "${acct}: codebase-memory-mcp MCP registered (claude mcp add)"
     return 0
   fi
 
@@ -73,14 +90,14 @@ _write_codegraph_mcp_config() {
     fi
     local tmp
     tmp="$(mktemp)"
-    jq --argjson entry "$codegraph_entry" \
-       '.mcpServers.codegraph = $entry' \
+    jq --argjson entry "$cbm_entry" \
+       '.mcpServers."codebase-memory-mcp" = $entry' \
        "$claude_json" > "$tmp" && mv "$tmp" "$claude_json"
-    check_pass "${acct}: codegraph MCP config written (.claude.json)"
+    check_pass "${acct}: codebase-memory-mcp MCP config written (.claude.json)"
     return 0
   fi
 
-  check_warn "${acct}: claude CLI and jq both absent — add codegraph MCP server manually"
+  check_warn "${acct}: claude CLI and jq both absent — add codebase-memory-mcp MCP server manually"
 }
 
 # ---------------------------------------------------------------------------
@@ -275,42 +292,50 @@ _apply_claude_permissions() {
 }
 
 # ---------------------------------------------------------------------------
-# install_codegraph <account>
-# Installs the codegraph npm global package for the given account and
-# registers the per-account MCP config in ~/.claude-{acct}/.claude.json.
-# Requires Node.js. Idempotent via command -v codegraph.
+# install_codebase_memory <account>
+# Installs the codebase-memory-mcp binary (a precompiled, checksum-verified Rust
+# binary placed at ~/.local/bin by the official installer) and registers the
+# per-account MCP config in ~/.claude-{acct}/.claude.json.
+# No Node.js required. Idempotent via _codebase_memory_bin presence.
 # ---------------------------------------------------------------------------
-install_codegraph() {
+install_codebase_memory() {
   local acct="$1"
   local cfg_dir="${HOME}/.claude-${acct}"
+  local cbm_bin
+  cbm_bin="$(_codebase_memory_bin)"
 
-  if ! command -v node &>/dev/null; then
-    log_error "Node.js is required for codegraph"
-    return 1
-  fi
-
-  if ! command -v codegraph &>/dev/null; then
-    ui_spin "Installing codegraph..." npm i -g @colbymchenry/codegraph
+  if [[ -x "$cbm_bin" ]] || command -v codebase-memory-mcp &>/dev/null; then
+    check_pass "codebase-memory-mcp already installed"
   else
-    check_pass "codegraph already installed"
+    if [[ "${WSK_OS:-}" == "windows" ]]; then
+      log_info "Run in PowerShell: irm https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.ps1 | iex"
+    else
+      # --skip-config: install ONLY the binary. The upstream installer otherwise
+      # auto-wires every detected agent (Gemini, OpenCode, VS Code) and writes a
+      # stale config-dir .mcp.json + a raw PATH line into ~/.zshrc. WSK owns that
+      # wiring instead: per-account .claude.json (below) + ~/.local/bin on PATH
+      # via the rendered zshrc block. This keeps account isolation intact.
+      ui_spin "Installing codebase-memory-mcp..." bash -c 'curl -fsSL https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash -s -- --skip-config'
+    fi
   fi
 
-  _write_codegraph_mcp_config "$acct" "$cfg_dir"
+  _write_codebase_memory_mcp_config "$acct" "$cfg_dir"
 }
 
 # ---------------------------------------------------------------------------
-# run_codegraph_index [path]
-# Seed or refresh the codegraph index for a project (default: current dir).
-# Closes the gap where WSK registers the codegraph MCP server per account but
-# never builds an index, so a project shows empty code intelligence until it is
-# first opened. `init` builds a fresh index (.codegraph/); `index` refreshes an
-# existing one. Idempotent and safe to re-run.
+# run_codebase_memory_index [path]
+# Seed or refresh the codebase-memory index for a project (default: current dir).
+# Closes the gap where WSK registers the codebase-memory-mcp server per account
+# but never builds an index, so a project shows empty code intelligence until it
+# is first queried. The server's CLI is idempotent and safe to re-run.
 # ---------------------------------------------------------------------------
-run_codegraph_index() {
+run_codebase_memory_index() {
   local target="${1:-$PWD}"
+  local cbm_bin
+  cbm_bin="$(_codebase_memory_bin)"
 
-  if ! command -v codegraph &>/dev/null; then
-    log_error "codegraph not installed — run: wsk ai"
+  if [[ ! -x "$cbm_bin" ]] && ! command -v codebase-memory-mcp &>/dev/null; then
+    log_error "codebase-memory-mcp not installed — run: wsk ai"
     return 1
   fi
   if [[ ! -d "$target" ]]; then
@@ -318,12 +343,13 @@ run_codegraph_index() {
     return 1
   fi
 
-  if [[ -d "${target}/.codegraph" ]]; then
-    ui_spin "Refreshing codegraph index (${target})..." codegraph index "$target"
-  else
-    ui_spin "Building codegraph index (${target})..." codegraph init "$target"
-  fi
-  check_pass "codegraph index ready: ${target}"
+  # Resolve an absolute repo path — the CLI expects an absolute repo_path.
+  local abs_target
+  abs_target="$(cd "$target" && pwd)"
+
+  ui_spin "Indexing codebase-memory (${abs_target})..." \
+    "$cbm_bin" cli index_repository "$(printf '{"repo_path": "%s"}' "$abs_target")"
+  check_pass "codebase-memory index ready: ${abs_target}"
 }
 
 # ---------------------------------------------------------------------------

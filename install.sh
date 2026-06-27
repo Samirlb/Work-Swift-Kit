@@ -146,7 +146,7 @@ COMMANDS
   ai               Install or re-configure AI frameworks for all accounts
   ai-update        Sync gentle-ai for all accounts; --upgrade upgrades binary first
   sync             Run gentle-ai sync for every gentle-ai account
-  codegraph-index  Build/refresh the codegraph index for a project (default: cwd)
+  codebase-index   Build/refresh the codebase-memory index for a project (default: cwd)
   fix-claude       Remove ~/.claude symlink and patch CLAUDE.md for all gentle-ai accounts
   fix-git          Convert https github remotes to per-account SSH aliases (dry-run by default)
   relink           Re-render and re-link dotfiles without re-collecting accounts
@@ -171,7 +171,7 @@ dispatch() {
     ai)            run_ai ;;
     ai-update)     run_ai_update_cmd "${@:2}" ;;
     sync)          run_sync ;;
-    codegraph-index) run_codegraph_index "${@:2}" ;;
+    codebase-index|codegraph-index) run_codebase_memory_index "${@:2}" ;;
     version|-v|--version) echo "wsk ${WSK_VERSION}" ;;
     help|-h|--help)       run_help ;;
     *)             return 1 ;;
@@ -186,7 +186,7 @@ if [[ "$COMMAND" != "menu" ]]; then
     log_success "Done."
     exit 0
   fi
-  echo "Usage: wsk [setup|accounts|terminals|relink|doctor|fix-claude|update|ai|sync|codegraph-index]" >&2
+  echo "Usage: wsk [setup|accounts|terminals|relink|doctor|fix-claude|update|ai|sync|codebase-index]" >&2
   exit 1
 fi
 
@@ -199,7 +199,7 @@ while true; do
       "setup::Full setup::Install everything and configure all tools" \
       "accounts::Accounts only::Configure accounts and authentication" \
       "terminals::Terminals only::Setup shells, aliases and terminal tools" \
-      "ai::AI dev tools::Install Claude Code, framework, codegraph and skills per account" \
+      "ai::AI dev tools::Install Claude Code, framework, codebase-memory-mcp and skills per account" \
       "ai-update::AI Update::Sync gentle-ai configs and skills for all accounts (--upgrade to upgrade binary)" \
       "sync::Sync AI configs::Run gentle-ai sync (configs + skills) for all accounts" \
       "check::Check configuration::Verify installed tools, links and accounts" \
@@ -211,7 +211,7 @@ while true; do
       "Full setup::Install everything and configure all tools" \
       "Accounts only::Configure accounts and authentication" \
       "Terminals only::Setup shells, aliases and terminal tools" \
-      "AI dev tools::Install Claude Code, framework, codegraph and skills per account" \
+      "AI dev tools::Install Claude Code, framework, codebase-memory-mcp and skills per account" \
       "AI Update::Sync gentle-ai configs and skills for all accounts" \
       "Sync AI configs::Run gentle-ai sync (configs + skills) for all accounts" \
       "Check configuration::Verify installed tools, links and accounts" \

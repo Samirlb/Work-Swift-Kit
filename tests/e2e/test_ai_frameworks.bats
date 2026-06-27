@@ -240,39 +240,39 @@ _run_iso_fw() {
 }
 
 # ---------------------------------------------------------------------------
-# run_ai_for_all_accounts — codegraph confirm
+# run_ai_for_all_accounts — codebase-memory-mcp confirm
 # ---------------------------------------------------------------------------
 
-@test "run_ai_for_all_accounts: ui_confirm returns true — install_codegraph called for that account" {
+@test "run_ai_for_all_accounts: ui_confirm returns true — install_codebase_memory called for that account" {
   local log_file="$WSK_TEST_HOME/loop1.log"
   : > "$log_file"
   seed_account "work" "Work" "Test User" "test@example.com" "testuser" "${HOME}/Work" "id_ed25519_work"
   echo "AI_FRAMEWORK=gentle-ai" >> "${WSK_ACCOUNTS_DIR}/work.env"
   node_present
-  codegraph_absent
+  codebase_memory_absent
 
   # gum confirm returns 0 (yes) ; gum choose returns gentle-ai (unused, already set)
   _run_iso_fw "$log_file" \
     "export WSK_OS=macos WSK_PKG_MGR=brew WSK_ACCOUNTS=(work) WSK_STUB_GUM_CONFIRM_EXIT=0" \
     "run_ai_for_all_accounts"
 
-  grep -q "npm i -g @colbymchenry/codegraph" "$log_file"
+  grep -q "claude mcp add --scope user codebase-memory-mcp" "$log_file"
 }
 
-@test "run_ai_for_all_accounts: ui_confirm returns false — codegraph NOT installed, no error" {
+@test "run_ai_for_all_accounts: ui_confirm returns false — codebase-memory-mcp NOT installed, no error" {
   local log_file="$WSK_TEST_HOME/loop2.log"
   : > "$log_file"
   seed_account "work" "Work" "Test User" "test@example.com" "testuser" "${HOME}/Work" "id_ed25519_work"
   echo "AI_FRAMEWORK=gentle-ai" >> "${WSK_ACCOUNTS_DIR}/work.env"
   node_present
-  codegraph_absent
+  codebase_memory_absent
 
   # gum confirm returns 1 (no)
   _run_iso_fw "$log_file" \
     "export WSK_OS=macos WSK_PKG_MGR=brew WSK_ACCOUNTS=(work) WSK_STUB_GUM_CONFIRM_EXIT=1" \
     "run_ai_for_all_accounts"
 
-  ! grep -q "npm i -g @colbymchenry/codegraph" "$log_file"
+  ! grep -q "claude mcp add --scope user codebase-memory-mcp" "$log_file"
 }
 
 # ---------------------------------------------------------------------------

@@ -43,41 +43,41 @@ _run_iso_mcp() {
 }
 
 # ---------------------------------------------------------------------------
-# _write_codegraph_mcp_config — fallback path (jq, no claude CLI)
+# _write_codebase_memory_mcp_config — fallback path (jq, no claude CLI)
 # ---------------------------------------------------------------------------
 
-@test "_write_codegraph_mcp_config: .claude.json absent, jq present, claude absent — creates .claude.json with codegraph" {
+@test "_write_codebase_memory_mcp_config: .claude.json absent, jq present, claude absent — creates .claude.json with codebase-memory-mcp" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   local log_file="$WSK_TEST_HOME/cg_fresh.log"
   : > "$log_file"
   stub_absent claude
 
   local output
-  output="$(_run_iso_mcp "$log_file" "" "_write_codegraph_mcp_config work '$cfg_dir'")"
+  output="$(_run_iso_mcp "$log_file" "" "_write_codebase_memory_mcp_config work '$cfg_dir'")"
 
   [[ -f "${cfg_dir}/.claude.json" ]]
-  grep -q '"codegraph"' "${cfg_dir}/.claude.json"
+  grep -q '"codebase-memory-mcp"' "${cfg_dir}/.claude.json"
   grep -q '"mcpServers"' "${cfg_dir}/.claude.json"
   ! [[ -f "${cfg_dir}/.mcp.json" ]]
 }
 
-@test "_write_codegraph_mcp_config: .claude.json already has codegraph — idempotent, 'already configured' in output" {
+@test "_write_codebase_memory_mcp_config: .claude.json already has codebase-memory-mcp — idempotent, 'already configured' in output" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   mkdir -p "$cfg_dir"
   cat > "${cfg_dir}/.claude.json" <<'EOF'
-{"mcpServers":{"codegraph":{"command":"codegraph","args":["serve","--mcp"]}}}
+{"mcpServers":{"codebase-memory-mcp":{"command":"codebase-memory-mcp","args":[]}}}
 EOF
   local orig
   orig="$(cat "${cfg_dir}/.claude.json")"
 
-  run _write_codegraph_mcp_config "work" "$cfg_dir"
+  run _write_codebase_memory_mcp_config "work" "$cfg_dir"
 
   [ "$status" -eq 0 ]
   echo "$output" | grep -qi "already configured"
   [[ "$(cat "${cfg_dir}/.claude.json")" == "$orig" ]]
 }
 
-@test "_write_codegraph_mcp_config: jq present, .claude.json has context7 — merges codegraph, context7 preserved" {
+@test "_write_codebase_memory_mcp_config: jq present, .claude.json has context7 — merges codebase-memory-mcp, context7 preserved" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   local log_file="$WSK_TEST_HOME/cg_merge.log"
   : > "$log_file"
@@ -87,26 +87,26 @@ EOF
 {"mcpServers":{"context7":{"command":"npx","args":["-y","@upstash/context7-mcp"]}}}
 EOF
 
-  _run_iso_mcp "$log_file" "" "_write_codegraph_mcp_config work '$cfg_dir'"
+  _run_iso_mcp "$log_file" "" "_write_codebase_memory_mcp_config work '$cfg_dir'"
 
-  grep -q '"codegraph"' "${cfg_dir}/.claude.json"
+  grep -q '"codebase-memory-mcp"' "${cfg_dir}/.claude.json"
   grep -q '"context7"' "${cfg_dir}/.claude.json"
 }
 
-@test "_write_codegraph_mcp_config: primary path — claude CLI present, invoked with correct args" {
+@test "_write_codebase_memory_mcp_config: primary path — claude CLI present, invoked with correct args" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   local log_file="$WSK_TEST_HOME/cg_primary.log"
   : > "$log_file"
   # claude stub is present by default from init_test_home
 
   local output
-  output="$(_run_iso_mcp "$log_file" "" "_write_codegraph_mcp_config work '$cfg_dir'")"
+  output="$(_run_iso_mcp "$log_file" "" "_write_codebase_memory_mcp_config work '$cfg_dir'")"
 
-  # Verify claude was called with mcp add --scope user codegraph
-  grep -q 'claude mcp add --scope user codegraph' "$log_file"
+  # Verify claude was called with mcp add --scope user codebase-memory-mcp
+  grep -q 'claude mcp add --scope user codebase-memory-mcp' "$log_file"
 }
 
-@test "_write_codegraph_mcp_config: no claude, no jq — check_warn emitted" {
+@test "_write_codebase_memory_mcp_config: no claude, no jq — check_warn emitted" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   local log_file="$WSK_TEST_HOME/cg_nowarn.log"
   : > "$log_file"
@@ -125,7 +125,7 @@ EOF
     source '${WSK_DIR}/lib/os.sh'
     source '${WSK_DIR}/lib/node.sh'
     source '${WSK_DIR}/lib/claude.sh'
-    _write_codegraph_mcp_config work '${cfg_dir}' || true
+    _write_codebase_memory_mcp_config work '${cfg_dir}' || true
   " 2>&1)"
 
   echo "$output" | grep -qi "manually\|absent\|warn"

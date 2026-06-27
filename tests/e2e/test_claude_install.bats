@@ -112,75 +112,76 @@ SHIM
 }
 
 # ---------------------------------------------------------------------------
-# install_codegraph tests
+# install_codebase_memory tests
 # ---------------------------------------------------------------------------
 
-@test "install_codegraph: codegraph absent, node present — npm i -g @colbymchenry/codegraph in log; .claude.json created" {
-  local log_file="$WSK_TEST_HOME/cg1.log"
+@test "install_codebase_memory: binary absent — installer runs; MCP registered via claude mcp add; .claude.json created" {
+  local log_file="$WSK_TEST_HOME/cbm1.log"
   : > "$log_file"
-  codegraph_absent
-  node_present
+  codebase_memory_absent
   # claude stub present by default: primary path (claude mcp add) will be taken
 
   _run_iso_claude "$log_file" \
     "export WSK_OS=macos WSK_PKG_MGR=brew" \
-    "install_codegraph work"
+    "install_codebase_memory work"
 
-  grep -q "npm i -g @colbymchenry/codegraph" "$log_file"
-  grep -q "claude mcp add --scope user codegraph" "$log_file"
+  # MCP registration ran through the claude CLI primary path
+  grep -q "claude mcp add --scope user codebase-memory-mcp" "$log_file"
+  # user-scope config only — never a project-scope .mcp.json
   ! [[ -f "${WSK_TEST_HOME}/.claude-work/.mcp.json" ]]
 }
 
-@test "install_codegraph: codegraph present — npm NOT called, 'already installed' in output" {
+@test "install_codebase_memory: binary present — installer NOT called, 'already installed' in output" {
   WSK_OS="macos"
   export WSK_OS
 
-  node_present
-  codegraph_present
+  codebase_memory_present
 
-  run install_codegraph work
+  run install_codebase_memory work
   [ "$status" -eq 0 ]
   echo "$output" | grep -qi "already installed"
-  assert_stub_not_called "npm i -g @colbymchenry/codegraph"
+  # the curl-piped installer must not have run
+  assert_stub_not_called "raw.githubusercontent.com/DeusData/codebase-memory-mcp"
 }
 
-@test "install_codegraph: node absent — error 'Node.js is required for codegraph', npm NOT called" {
-  local log_file="$WSK_TEST_HOME/cg3.log"
-  : > "$log_file"
-  codegraph_absent
-  stub_absent node
+@test "install_codebase_memory: node absent — install still proceeds (no Node.js requirement)" {
+  WSK_OS="macos"
+  export WSK_OS
 
-  local output
-  output="$(_run_iso_claude "$log_file" "export WSK_OS=macos WSK_PKG_MGR=brew" "install_codegraph work")"
+  node_absent
+  codebase_memory_present
 
-  echo "$output" | grep -qi "Node.js is required"
-  ! grep -q "npm i -g" "$log_file"
+  run install_codebase_memory work
+  [ "$status" -eq 0 ]
+  # No node dependency: binary already present, so it reports installed, no error
+  echo "$output" | grep -qi "already installed"
+  ! echo "$output" | grep -qi "Node.js is required"
 }
 
 # ---------------------------------------------------------------------------
-# _write_codegraph_mcp_config tests
+# _write_codebase_memory_mcp_config tests
 # ---------------------------------------------------------------------------
 
-@test "_write_codegraph_mcp_config: .claude.json absent, jq present, claude absent — written with correct JSON structure" {
+@test "_write_codebase_memory_mcp_config: .claude.json absent, jq present, claude absent — written with correct JSON structure" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   local claude_json="$cfg_dir/.claude.json"
   stub_absent claude
 
-  _write_codegraph_mcp_config "work" "$cfg_dir"
+  _write_codebase_memory_mcp_config "work" "$cfg_dir"
 
   [[ -f "$claude_json" ]]
-  grep -q '"codegraph"' "$claude_json"
+  grep -q '"codebase-memory-mcp"' "$claude_json"
   grep -q '"mcpServers"' "$claude_json"
   ! [[ -f "$cfg_dir/.mcp.json" ]]
 }
 
-@test "_write_codegraph_mcp_config: .claude.json present without codegraph — jq merges codegraph key, existing keys preserved" {
+@test "_write_codebase_memory_mcp_config: .claude.json present without codebase-memory-mcp — jq merges key, existing keys preserved" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   local claude_json="$cfg_dir/.claude.json"
   stub_absent claude
   mkdir -p "$cfg_dir"
 
-  # Existing config without codegraph
+  # Existing config without codebase-memory-mcp
   cat > "$claude_json" <<'EOF'
 {
   "mcpServers": {
@@ -192,15 +193,15 @@ SHIM
 }
 EOF
 
-  _write_codegraph_mcp_config "work" "$cfg_dir"
+  _write_codebase_memory_mcp_config "work" "$cfg_dir"
 
-  # codegraph key added
-  grep -q '"codegraph"' "$claude_json"
+  # codebase-memory-mcp key added
+  grep -q '"codebase-memory-mcp"' "$claude_json"
   # existing key preserved
   grep -q '"other-server"' "$claude_json"
 }
 
-@test "_write_codegraph_mcp_config: .claude.json present with codegraph already — no overwrite, 'already configured' in output" {
+@test "_write_codebase_memory_mcp_config: .claude.json present with codebase-memory-mcp already — no overwrite, 'already configured' in output" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   local claude_json="$cfg_dir/.claude.json"
   mkdir -p "$cfg_dir"
@@ -208,9 +209,9 @@ EOF
   cat > "$claude_json" <<'EOF'
 {
   "mcpServers": {
-    "codegraph": {
-      "command": "codegraph",
-      "args": ["mcp"]
+    "codebase-memory-mcp": {
+      "command": "codebase-memory-mcp",
+      "args": []
     }
   }
 }
@@ -218,7 +219,7 @@ EOF
   local orig_content
   orig_content="$(cat "$claude_json")"
 
-  run _write_codegraph_mcp_config "work" "$cfg_dir"
+  run _write_codebase_memory_mcp_config "work" "$cfg_dir"
 
   [ "$status" -eq 0 ]
   echo "$output" | grep -qi "already configured"
@@ -226,7 +227,20 @@ EOF
   [[ "$(cat "$claude_json")" == "$orig_content" ]]
 }
 
-@test "_write_codegraph_mcp_config: jq absent, claude absent — warns 'manually', does NOT create .claude.json" {
+@test "_write_codebase_memory_mcp_config: claude present — registers via 'claude mcp add --scope user codebase-memory-mcp'" {
+  local cfg_dir="$WSK_TEST_HOME/.claude-work"
+  local log_file="$WSK_TEST_HOME/cbm_primary.log"
+  : > "$log_file"
+  # claude stub present by default → primary path
+
+  _run_iso_claude "$log_file" \
+    "export WSK_OS=macos WSK_PKG_MGR=brew" \
+    "_write_codebase_memory_mcp_config work '${cfg_dir}'"
+
+  grep -q "claude mcp add --scope user codebase-memory-mcp" "$log_file"
+}
+
+@test "_write_codebase_memory_mcp_config: jq absent, claude absent — warns 'manually', does NOT create .claude.json" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   local claude_json="$cfg_dir/.claude.json"
   local log_file="$WSK_TEST_HOME/jq_absent.log"
@@ -261,7 +275,7 @@ EOF
     source '${WSK_DIR}/lib/os.sh'
     source '${WSK_DIR}/lib/node.sh'
     source '${WSK_DIR}/lib/claude.sh'
-    _write_codegraph_mcp_config 'work' '${cfg_dir}' || true
+    _write_codebase_memory_mcp_config 'work' '${cfg_dir}' || true
   " 2>&1)"
 
   echo "$output" | grep -qi "manually\|absent\|warn"

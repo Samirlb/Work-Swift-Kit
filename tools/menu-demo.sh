@@ -15,7 +15,7 @@ while true; do
     "Full setup::Install everything and configure all tools" \
     "Accounts only::Configure accounts and authentication" \
     "Terminals only::Setup shells, aliases and terminal tools" \
-    "AI dev tools::Install Claude Code, framework, codegraph and skills per account" \
+    "AI dev tools::Install Claude Code, framework, codebase-memory-mcp and skills per account" \
     "Check configuration::Verify installed tools, links and accounts" \
     "Update::Pull latest kit and upgrade packages" \
     "Re-link configs::Re-symlink existing configuration files" \

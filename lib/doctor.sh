@@ -381,11 +381,12 @@ _run_doctor_output() {
   # ── AI frameworks (per account) ──────────────────────────────────────
   ui_subhead "AI frameworks (per account)"
 
-  # Global codegraph check
-  if command -v codegraph &>/dev/null; then
-    check_pass "codegraph installed"
+  # Global codebase-memory-mcp check (self-contained: the official installer
+  # drops the binary at ~/.local/bin, which may be absent from PATH here).
+  if command -v codebase-memory-mcp &>/dev/null || [[ -x "$HOME/.local/bin/codebase-memory-mcp" ]]; then
+    check_pass "codebase-memory-mcp installed"
   else
-    check_warn "codegraph not installed (optional)"
+    check_warn "codebase-memory-mcp not installed (optional)"
   fi
 
   local acct env_file framework
@@ -431,10 +432,12 @@ _run_doctor_output() {
     fi
 
     # MCP servers present in .claude.json
-    if [[ -f "$_claude_json" ]] && grep -q '"codegraph"' "$_claude_json" 2>/dev/null; then
-      check_pass "${acct}: codegraph MCP registered"
+    if [[ -f "$_claude_json" ]] && grep -q '"codebase-memory-mcp"' "$_claude_json" 2>/dev/null; then
+      check_pass "${acct}: codebase-memory-mcp MCP registered"
+    elif [[ -f "$_claude_json" ]] && grep -q '"codegraph"' "$_claude_json" 2>/dev/null; then
+      check_warn "${acct}: legacy codegraph MCP still registered — run: wsk fix-claude to migrate to codebase-memory-mcp"
     else
-      check_warn "${acct}: codegraph MCP not registered — run: wsk ai"
+      check_warn "${acct}: codebase-memory-mcp MCP not registered — run: wsk ai"
     fi
 
     if [[ -f "$_claude_json" ]] && grep -q '"context7"' "$_claude_json" 2>/dev/null; then
