@@ -15,7 +15,7 @@ render_zshrc() {
 # typeset -U keeps $path unique — macOS path_helper already adds
 # /opt/homebrew/bin, so a raw export would duplicate it.
 typeset -U path PATH
-path=(/opt/homebrew/bin "$HOME/Library/pnpm" "$HOME/.fzf/bin" $path)
+path=(/opt/homebrew/bin "$HOME/.local/bin" "$HOME/Library/pnpm" "$HOME/.fzf/bin" $path)
 
 autoload -Uz compinit && compinit
 
@@ -62,10 +62,10 @@ GAEOF
 
   cat >> "$out" <<EOF
 function claude() {
-  # Warn if ~/.claude exists: it causes ancestor-directory traversal double-load.
-  if [[ -e "\$HOME/.claude" || -L "\$HOME/.claude" ]]; then
-    echo "[wsk] WARNING: ~/.claude exists — CLAUDE.md and skills may load twice. Run: wsk fix-claude" >&2
-  fi
+  # Keep a stray ~/.claude from double-loading config (IDE/desktop launches
+  # without CLAUDE_CONFIG_DIR recreate it). Silently moves regenerable residue
+  # aside; warns only when ~/.claude holds real user config.
+  _wsk_autoheal_dot_claude
 
   if [[ -n "\${CLAUDE_CONFIG_DIR:-}" ]]; then
     command claude "\$@"
@@ -81,35 +81,85 @@ function claude() {
     return
   fi
 
-  # Auto-detect account from the current directory.
-  local _pair _acct _dir _gh_pair _detected_acct="" _detected_gh=""
+  # Resolve the target account: by PWD first, then single-account, then fzf.
+  local _target_acct="" _cd_after=0 _pair _acct _dir
   for _pair in "\${_wsk_acct_dirs[@]}"; do
     _acct="\${_pair%%:*}"
     _dir="\${_pair#*:}"
     if [[ "\$PWD" == "\$_dir" || "\$PWD" == "\$_dir"/* ]]; then
-      _detected_acct="\$_acct"
-      # Look up GH user for the detected account
-      for _gh_pair in "\${_wsk_acct_ghs[@]}"; do
-        if [[ "\${_gh_pair%%:*}" == "\$_detected_acct" ]]; then
-          _detected_gh="\${_gh_pair#*:}"
-          break
-        fi
-      done
-      [[ -n "\$_detected_gh" ]] && _wsk_gh_switch "\$_detected_gh"
-      CLAUDE_CONFIG_DIR="\$HOME/.claude-\${_detected_acct}" command claude "\$@"
-      return
+      _target_acct="\$_acct"   # auto-detected — keep current PWD
+      break
     fi
   done
 
-  if (( \${#_wsk_accts[@]} == 1 )); then
-    CLAUDE_CONFIG_DIR="\$HOME/.claude-\${_wsk_accts[1]}" command claude "\$@"
-    return
+  if [[ -z "\$_target_acct" ]]; then
+    if (( \${#_wsk_accts[@]} == 1 )); then
+      _target_acct="\${_wsk_accts[1]}"
+    else
+      _target_acct=\$(printf '%s\\n' "\${_wsk_accts[@]}" | fzf --prompt="claude › " --height=40% --reverse) || return
+      [[ -z "\$_target_acct" ]] && return
+      _cd_after=1   # explicit choice — land in the chosen account's route on exit
+    fi
   fi
 
-  local _choice
-  _choice=\$(printf '%s\\n' "\${_wsk_accts[@]}" | fzf --prompt="claude › " --height=40% --reverse) || return
-  [[ -z "\$_choice" ]] && return
-  CLAUDE_CONFIG_DIR="\$HOME/.claude-\${_choice}" command claude "\$@"
+  # Switch gh to the account's user (global side effect).
+  local _gh_pair _gh=""
+  for _gh_pair in "\${_wsk_acct_ghs[@]}"; do
+    if [[ "\${_gh_pair%%:*}" == "\$_target_acct" ]]; then
+      _gh="\${_gh_pair#*:}"
+      break
+    fi
+  done
+  [[ -n "\$_gh" ]] && _wsk_gh_switch "\$_gh"
+
+  # On an explicit pick, cd into the account's projects dir so exiting claude
+  # leaves you in the route you chose.
+  if (( _cd_after )); then
+    local _pd_pair _pd=""
+    for _pd_pair in "\${_wsk_acct_dirs[@]}"; do
+      if [[ "\${_pd_pair%%:*}" == "\$_target_acct" ]]; then
+        _pd="\${_pd_pair#*:}"
+        break
+      fi
+    done
+    [[ -n "\$_pd" && -d "\$_pd" ]] && cd "\$_pd"
+  fi
+
+  CLAUDE_CONFIG_DIR="\$HOME/.claude-\${_target_acct}" command claude "\$@"
+}
+
+EOF
+
+  # _wsk_autoheal_dot_claude helper — written once, shared by the claude wrapper.
+  # ROOT CAUSE this addresses: Claude Code launched WITHOUT CLAUDE_CONFIG_DIR
+  # (the IDE/JetBrains extensions, the desktop app, cron jobs, or a plain
+  # `command claude` that bypasses this wrapper) falls back to ~/.claude, where
+  # it migrates the legacy ~/.claude.json and creates sessions/ + backups/.
+  # That stray dir then double-loads CLAUDE.md and skills via ancestor traversal.
+  # Heal it automatically instead of only nagging:
+  #   - symlink                       → remove (leftover; pure double-load risk)
+  #   - real dir with NO user config  → move to a rolling ~/.claude.autoheal-bak
+  #   - real dir WITH user config     → warn only (never destroy user data)
+  cat >> "$out" <<'EOF'
+function _wsk_autoheal_dot_claude() {
+  local dot="$HOME/.claude"
+  [[ -e "$dot" || -L "$dot" ]] || return 0
+
+  if [[ -L "$dot" ]]; then
+    rm -f "$dot" 2>/dev/null
+    return 0
+  fi
+
+  # Genuine user config present — do not touch it, just warn.
+  if [[ -f "$dot/CLAUDE.md" || -d "$dot/skills" || -f "$dot/settings.json" ]]; then
+    echo "[wsk] WARNING: ~/.claude holds real config — may double-load. Run: wsk fix-claude" >&2
+    return 0
+  fi
+
+  # Regenerable residue (sessions/, backups/, statsig/, .claude.json) — fold it
+  # aside into a single rolling backup so it stops double-loading config.
+  rm -rf "$HOME/.claude.autoheal-bak" 2>/dev/null
+  mv "$dot" "$HOME/.claude.autoheal-bak" 2>/dev/null
 }
 
 EOF
