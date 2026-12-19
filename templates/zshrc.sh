@@ -7,6 +7,8 @@ set -euo pipefail
 # ${WSK_DIR}/.rendered/wsk-zshrc; lib/stow.sh:inject_zshrc_block() then splices
 # that fragment into the user's real ~/.zshrc between managed markers, so any
 # pre-existing user config is preserved.
+# Each section is its own heredoc append so it reads on its own.
+# shellcheck disable=SC2129
 render_zshrc() {
   local out="${WSK_DIR}/.rendered/wsk-zshrc"
   mkdir -p "${WSK_DIR}/.rendered"
