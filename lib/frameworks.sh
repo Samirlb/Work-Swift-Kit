@@ -520,12 +520,10 @@ _gentle_ai_scoped() {
   local cfg_dir="$1"; shift
 
   local dot="$HOME/.claude"
-  local had_link=0 link_target="" stash=""
+  local stash=""
 
   # Snapshot whatever ~/.claude is now so we can put it back later.
   if [[ -L "$dot" ]]; then
-    had_link=1
-    link_target="$(readlink "$dot")"
     rm "$dot"
   elif [[ -e "$dot" ]]; then
     stash="${dot}.wsk-stash.$$"
@@ -578,7 +576,7 @@ _gentle_ai_scoped() {
   if [[ -n "$stash" ]]; then
     mv "$stash" "$dot"
   fi
-  # had_link case: do nothing — leave ~/.claude absent to prevent ancestor-traversal double-load.
+  # Symlink case: do nothing — leave ~/.claude absent to prevent ancestor-traversal double-load.
   return "$_ga_rc"
 }
 
@@ -719,7 +717,7 @@ run_fix_claude() {
   # Prune old backups before creating a fresh one, so they don't pile up.
   prune_stale_backups
 
-  ui_subhead "~/.claude cleanup"
+  ui_subhead "Cleanup of ~/.claude"
   if [[ -L "$dot" ]]; then
     local target
     target="$(readlink "$dot")"
@@ -734,7 +732,7 @@ run_fix_claude() {
     mv "$dot" "$backup"
     check_pass "moved real ~/.claude directory → ${backup}"
   else
-    check_pass "~/.claude already absent — nothing to do"
+    check_pass "nothing to do: ~/.claude already absent"
   fi
 
   if [[ "${#WSK_ACCOUNTS[@]}" -eq 0 ]]; then

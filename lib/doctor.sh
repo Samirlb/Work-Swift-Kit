@@ -380,11 +380,11 @@ _run_doctor_output() {
     check_warn "stray ~/.claude holds only residue (session state or another tool's hooks) — the claude wrapper moves it aside on next launch; or run: wsk fix-claude"
   elif [[ $_has_account_dirs -eq 1 ]] && [[ -e "$_dot_claude" || -L "$_dot_claude" ]]; then
     # Real directory (or foreign symlink) coexisting with WSK account dirs.
-    check_warn "~/.claude exists alongside ~/.claude-{acct} dirs — may cause double-load of CLAUDE.md and skills; run: wsk fix-claude if this is unintentional"
+    check_warn "stray ~/.claude exists alongside ~/.claude-{acct} dirs — may cause double-load of CLAUDE.md and skills; run: wsk fix-claude if this is unintentional"
   elif [[ $_has_account_dirs -eq 0 ]]; then
-    check_pass "~/.claude ancestor-traversal check: no account dirs provisioned — not applicable"
+    check_pass "ancestor-traversal check for ~/.claude: no account dirs provisioned — not applicable"
   else
-    check_pass "~/.claude absent — no ancestor-traversal risk"
+    check_pass "no ~/.claude — no ancestor-traversal risk"
   fi
 
   # A ~/.claude.json at $HOME is written only when Claude Code starts without
