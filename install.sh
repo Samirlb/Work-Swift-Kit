@@ -147,7 +147,7 @@ COMMANDS
   ai-update        Sync gentle-ai for all accounts; --upgrade upgrades binary first
   sync             Run gentle-ai sync for every gentle-ai account
   codebase-index   Build/refresh the codebase-memory index for a project (default: cwd)
-  fix-claude       Remove ~/.claude symlink and patch CLAUDE.md for all gentle-ai accounts
+  fix-claude       Move a stray ~/.claude aside and patch CLAUDE.md for all gentle-ai accounts
   fix-git          Convert https github remotes to per-account SSH aliases (dry-run by default)
   relink           Re-render and re-link dotfiles without re-collecting accounts
   doctor           Scrollable health check of tools, links, accounts, and AI setup

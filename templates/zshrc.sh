@@ -151,15 +151,35 @@ function _wsk_autoheal_dot_claude() {
   fi
 
   # Genuine user config present — do not touch it, just warn.
-  if [[ -f "$dot/CLAUDE.md" || -d "$dot/skills" || -f "$dot/settings.json" ]]; then
+  if _wsk_dot_claude_has_user_config "$dot"; then
     echo "[wsk] WARNING: ~/.claude holds real config — may double-load. Run: wsk fix-claude" >&2
     return 0
   fi
 
-  # Regenerable residue (sessions/, backups/, statsig/, .claude.json) — fold it
-  # aside into a single rolling backup so it stops double-loading config.
+  # Regenerable residue (sessions/, backups/, statsig/, .claude.json, hooks
+  # another tool injected) — fold it aside into a single rolling backup so it
+  # stops double-loading config.
   rm -rf "$HOME/.claude.autoheal-bak" 2>/dev/null
   mv "$dot" "$HOME/.claude.autoheal-bak" 2>/dev/null
+}
+
+# Succeeds when a ~/.claude directory holds config the user wrote: CLAUDE.md,
+# skills, agents, commands, or a settings.json with anything beyond hooks that
+# third-party tools inject. Orca's agent view writes a settings.json holding
+# only its own hooks (every command runs ~/.orca/agent-hooks/claude-hook.sh);
+# that file alone must not block the heal, or ~/.claude is never cleaned.
+# Keep in sync with _doctor_dot_claude_has_user_config in lib/doctor.sh.
+function _wsk_dot_claude_has_user_config() {
+  local dot="$1"
+  [[ -f "$dot/CLAUDE.md" || -d "$dot/skills" || -d "$dot/agents" || -d "$dot/commands" ]] && return 0
+  [[ -f "$dot/settings.json" ]] || return 1
+  # Without jq the settings cannot be inspected: assume they are the user's.
+  command -v jq >/dev/null 2>&1 || return 0
+  jq -e '
+    (keys - ["hooks"] | length) == 0
+    and ([.. | .command? | strings] | all(test("/\\.orca/agent-hooks/")))
+  ' "$dot/settings.json" >/dev/null 2>&1 && return 1
+  return 0
 }
 
 EOF

@@ -404,6 +404,90 @@ EOF
   echo "$out" | grep -qi "ancestor-traversal risk\|no ancestor"
 }
 
+# Settings.json as Orca's agent view writes it into ~/.claude: hooks only, every
+# command running ~/.orca/agent-hooks/claude-hook.sh.
+_write_orca_hook_settings() {
+  mkdir -p "$1"
+  cat > "$1/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/bin/sh \"${HOME-}/.orca/agent-hooks/claude-hook.sh\""}]}],
+ "PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"export X=1; /bin/sh \"${HOME-}/.orca/agent-hooks/claude-hook.sh\""}]}]}}
+JSON
+}
+
+_doctor_hygiene_out() {
+  _run_doctor_iso "
+    load_accounts() { WSK_ACCOUNTS=(work); export WSK_ACCOUNTS; }
+    ui_section()  { true; }
+    ui_subhead()  { printf '\n%s\n' \"\$1\"; }
+    gh()          { return 1; }
+    export WSK_OS=macos WSK_PKG_MGR=brew
+  "
+}
+
+@test "Doctor: ~/.claude with only Orca hooks is residue; any other setting is real config" {
+  seed_account "work" "Work" "Jane" "j@w.com" "jane" "$HOME/projects" "id_work"
+  mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
+  mkdir -p "$HOME/.claude-work"
+  _write_orca_hook_settings "$HOME/.claude"
+
+  local out
+  out=$(_doctor_hygiene_out)
+  echo "$out" | grep -q "holds only residue"
+  [[ "$out" != *"exists alongside"* ]]
+
+  # A setting the user wrote turns it into real config: never called residue.
+  jq '. + {model: "opus"}' "$HOME/.claude/settings.json" > "$HOME/s.json"
+  mv "$HOME/s.json" "$HOME/.claude/settings.json"
+  out=$(_doctor_hygiene_out)
+  echo "$out" | grep -q "exists alongside"
+  [[ "$out" != *"holds only residue"* ]]
+}
+
+@test "Doctor: warns when ~/.claude.json shows a launch without CLAUDE_CONFIG_DIR" {
+  seed_account "work" "Work" "Jane" "j@w.com" "jane" "$HOME/projects" "id_work"
+  mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
+  mkdir -p "$HOME/.claude-work"
+
+  local out
+  out=$(_doctor_hygiene_out)
+  [[ "$out" != *"~/.claude.json exists"* ]]
+
+  echo '{}' > "$HOME/.claude.json"
+  out=$(_doctor_hygiene_out)
+  echo "$out" | grep -q "~/.claude.json exists"
+}
+
+# ===========================================================================
+# claude wrapper: _wsk_autoheal_dot_claude (templates/zshrc.sh)
+# ===========================================================================
+
+# Runs the autoheal helpers exactly as rendered into ~/.zshrc, under zsh.
+_run_autoheal() {
+  local fns
+  fns=$(awk '/^function _wsk_autoheal_dot_claude\(\)|^function _wsk_dot_claude_has_user_config\(\)/,/^}/' \
+    "${WSK_DIR}/templates/zshrc.sh")
+  HOME="$WSK_TEST_HOME" PATH="/usr/bin:/bin" zsh -f -c "${fns}
+_wsk_autoheal_dot_claude" 2>&1
+}
+
+@test "autoheal: moves Orca-only ~/.claude aside, keeps one with user config" {
+  command -v zsh >/dev/null || skip "zsh not installed"
+  _write_orca_hook_settings "$WSK_TEST_HOME/.claude"
+  mkdir -p "$WSK_TEST_HOME/.claude/backups"
+
+  _run_autoheal
+  [[ ! -e "$WSK_TEST_HOME/.claude" ]]
+  [[ -f "$WSK_TEST_HOME/.claude.autoheal-bak/settings.json" ]]
+
+  # User-written CLAUDE.md beside the same hooks: warn and leave it in place.
+  _write_orca_hook_settings "$WSK_TEST_HOME/.claude"
+  echo "# mine" > "$WSK_TEST_HOME/.claude/CLAUDE.md"
+  local out
+  out=$(_run_autoheal)
+  [[ -f "$WSK_TEST_HOME/.claude/CLAUDE.md" ]]
+  echo "$out" | grep -q "holds real config"
+}
+
 # ===========================================================================
 # Doctor: RTK.md reference without file
 # ===========================================================================

@@ -233,6 +233,23 @@ _check_zshrc_block() {
   fi
 }
 
+# Succeeds when a ~/.claude directory holds config the user wrote: CLAUDE.md,
+# skills, agents, commands, or a settings.json with anything beyond hooks that
+# Orca's agent view injects (every command runs ~/.orca/agent-hooks/claude-hook.sh).
+# Keep in sync with _wsk_dot_claude_has_user_config in templates/zshrc.sh.
+_doctor_dot_claude_has_user_config() {
+  local dot="$1"
+  [[ -f "$dot/CLAUDE.md" || -d "$dot/skills" || -d "$dot/agents" || -d "$dot/commands" ]] && return 0
+  [[ -f "$dot/settings.json" ]] || return 1
+  # Without jq the settings cannot be inspected: assume they are the user's.
+  command -v jq >/dev/null 2>&1 || return 0
+  jq -e '
+    (keys - ["hooks"] | length) == 0
+    and ([.. | .command? | strings] | all(test("/\\.orca/agent-hooks/")))
+  ' "$dot/settings.json" >/dev/null 2>&1 && return 1
+  return 0
+}
+
 # Read-only health check of dependencies, packages, links and accounts.
 _run_doctor_output() {
   ui_section "Check configuration"
@@ -356,6 +373,11 @@ _run_doctor_output() {
   if [[ -L "$_dot_claude" ]] && [[ "$(readlink "$_dot_claude")" == "$HOME/.claude-"* ]]; then
     # Symlink pointing into a WSK account dir — definite double-load.
     check_fail "ancestor-traversal double-load: ~/.claude is a symlink into ~/.claude-* — CLAUDE.md and skills load twice; run: wsk fix-claude"
+  elif [[ $_has_account_dirs -eq 1 ]] && [[ -d "$_dot_claude" && ! -L "$_dot_claude" ]] \
+       && ! _doctor_dot_claude_has_user_config "$_dot_claude"; then
+    # Residue only: session state, .claude.json backups, or hooks another tool
+    # (Orca) injected. The claude wrapper moves it aside on the next launch.
+    check_warn "stray ~/.claude holds only residue (session state or another tool's hooks) — the claude wrapper moves it aside on next launch; or run: wsk fix-claude"
   elif [[ $_has_account_dirs -eq 1 ]] && [[ -e "$_dot_claude" || -L "$_dot_claude" ]]; then
     # Real directory (or foreign symlink) coexisting with WSK account dirs.
     check_warn "~/.claude exists alongside ~/.claude-{acct} dirs — may cause double-load of CLAUDE.md and skills; run: wsk fix-claude if this is unintentional"
@@ -363,6 +385,14 @@ _run_doctor_output() {
     check_pass "~/.claude ancestor-traversal check: no account dirs provisioned — not applicable"
   else
     check_pass "~/.claude absent — no ancestor-traversal risk"
+  fi
+
+  # A ~/.claude.json at $HOME is written only when Claude Code starts without
+  # CLAUDE_CONFIG_DIR (an IDE extension, the desktop app, another terminal app
+  # or a plain `command claude`), so its presence names a launch path that
+  # bypasses the account wrappers.
+  if [[ $_has_account_dirs -eq 1 ]] && [[ -f "$HOME/.claude.json" ]]; then
+    check_warn "legacy ~/.claude.json exists — something starts Claude Code without CLAUDE_CONFIG_DIR (IDE, desktop app or another terminal app) and uses the default profile"
   fi
 
   # ── Orchestrator config-dir check ────────────────────────────────────
