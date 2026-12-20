@@ -174,6 +174,97 @@ PYEOF
   fi
 }
 
+# ---------------------------------------------------------------------------
+# _patch_gentle_ai_prompt_text <cfg_dir>
+# Rewrites gentle-ai prompt text that current Claude models over-apply:
+# shouted headings (MANDATORY, CRITICAL), "discipline failure" framing,
+# mandatory delegation triggers, a rule that contradicts the short-answer
+# contract, and a re-verify ritual repeated in every agent. gentle-ai
+# regenerates these files on every sync, so WSK re-applies the edits after it.
+# Each edit is an exact-string replacement: when gentle-ai changes its wording
+# the edit is skipped (no partial rewrite), and a second run is a no-op.
+# Files: CLAUDE.md, output-styles/*.md, agents/*.md under <cfg_dir>.
+# Requires python3; skipped with a warning without it.
+# ---------------------------------------------------------------------------
+_patch_gentle_ai_prompt_text() {
+  local cfg_dir="$1"
+  if ! command -v python3 >/dev/null 2>&1; then
+    log_warn "python3 not found — gentle-ai prompt text left unpatched in ${cfg_dir}"
+    return 0
+  fi
+
+  python3 - "$cfg_dir" <<'PYEOF'
+import glob, os, sys
+
+cfg_dir = sys.argv[1]
+
+CLAUDE_MD = [
+    ("- Always propose alternatives with tradeoffs when relevant.\n", ""),
+    ("## Contextual Skill Loading (MANDATORY)", "## Contextual Skill Loading"),
+    ("**Self-check BEFORE every response**: does this request match any skill in "
+     "`<available_skills>`? If yes, invoke it via the built-in `Skill` tool BEFORE "
+     "generating your reply. This is a blocking requirement, not optional context. "
+     "Skipping it is a discipline failure.",
+     "When a request matches a skill in `<available_skills>`, invoke it with the "
+     "`Skill` tool before replying."),
+    ("### ODD protocol (MANDATORY, in this order, on every request)",
+     "### ODD protocol (in this order)"),
+    ("""### Mandatory Delegation Triggers
+
+These triggers are mandatory, not advisory. When one fires, stop and delegate through the runtime's subagent mechanism before continuing; executing past a fired trigger inline is a routing defect even if the work succeeds. Delegation keeps the parent context thin enough to orchestrate; it does not slow the work down.
+
+- **Mapping trigger:** when understanding the work requires 4 or more files, delegate one narrow exploration or mapping task before deciding or writing anything.
+- **Writer trigger:** when implementation touches 2 or more non-trivial files, delegate one bounded writer instead of editing them inline. A mechanical second-file edit does not fire this trigger solely because an earlier file was touched; count non-trivial files in the current work.
+- **Preparation trigger:** reading that prepares a write, and broad research or context compression, delegate together with or ahead of the write instead of filling the parent context.
+- **Long-session backstop:** after about 20 tool calls, 5 exploratory reads, or 2 non-mechanical edits without any delegation, pause and delegate the next bounded unit of work.
+- **Route declaration:** for substantial work, record the chosen route per task (inline or delegated) and the trigger evidence in the feature document, so skipped delegation is observable instead of silent.""",
+     """### Delegating to subagents
+
+Subagents multiply cost and time: each one re-establishes context, re-explores, and reports back, and you then re-read its report. Delegate only when the payoff clearly exceeds that overhead.
+
+- Use a subagent for large, genuinely independent work, such as a wide multi-file investigation.
+- Work you could finish in a handful of tool calls (a few reads, a few edits, a simple search) stays in the main session, and so does verification.
+- Prefer one subagent over several; run several in parallel only for independent, sizeable tracks, and never more than 5 at a time.
+- Brief a subagent precisely the first time, and do not redo its work once it reports.
+- For substantial work, record in the feature document whether each task ran inline or delegated."""),
+]
+
+OUTPUT_STYLE = [
+    ("## Persona Scope (CRITICAL — read this first)", "## Persona Scope"),
+    ("- Before any Write/Edit whose content is an artifact, re-verify the artifact language rules.\n", ""),
+    ("When you ask the user a question, STOP IMMEDIATELY after the question. DO NOT "
+     "continue with code, explanations or actions until the user responds.",
+     "When you ask the user a question, end your reply there and wait for the answer "
+     "before writing code, explaining further or acting."),
+]
+
+AGENTS = [
+    ("\n\nBefore any Write/Edit whose content is an artifact, re-verify these artifact language rules.\n", "\n"),
+    ("- Be thorough and adversarial. Assume the code has bugs until proven otherwise.",
+     "- Be adversarial: assume the code has bugs until proven otherwise."),
+]
+
+def patch(path, replacements):
+    try:
+        with open(path) as handle:
+            content = handle.read()
+    except OSError:
+        return
+    patched = content
+    for old, new in replacements:
+        patched = patched.replace(old, new)
+    if patched != content:
+        with open(path, "w") as handle:
+            handle.write(patched)
+
+patch(os.path.join(cfg_dir, "CLAUDE.md"), CLAUDE_MD)
+for path in sorted(glob.glob(os.path.join(cfg_dir, "output-styles", "*.md"))):
+    patch(path, OUTPUT_STYLE)
+for path in sorted(glob.glob(os.path.join(cfg_dir, "agents", "*.md"))):
+    patch(path, AGENTS)
+PYEOF
+}
+
 _patch_gentle_ai_claude_md() {
   local cfg_dir="$1"
   local md_file="${cfg_dir}/CLAUDE.md"
@@ -185,9 +276,9 @@ _patch_gentle_ai_claude_md() {
   local min_end="<!-- WSK:SUBAGENT-CONTEXT-MINIMALISM:END -->"
   local min_block
   min_block="${min_begin}
-## Sub-Agent Context Minimalism (MANDATORY)
+## Sub-Agent Context Minimalism
 
-Every sub-agent (SDD phases included) loads ONLY what its task requires. Saturating sub-agent context is a discipline failure.
+Give each sub-agent (SDD phases included) only what its task requires; a crowded context makes it slower and less accurate.
 
 - Inject only the skill paths that match the phase's code context and task context. Never pass the full skill registry or unrelated skills.
 - Pass artifact references (engram topic keys or file paths), never inline artifact content the sub-agent can fetch itself.
@@ -214,7 +305,7 @@ When asked to install or register tooling, target the ACTIVE profile:
 - Plugins: enable via /plugin inside a session of the target profile, or \`enabledPlugins\` in that profile's settings.json — and verify the plugin cache exists under \`<profile>/plugins/cache/\`.
 - Skills: directory under \`<profile>/skills/<name>/SKILL.md\`, or \`.claude/skills/\` in the repo for project scope.
 - Distrust third-party installers that hardcode \`~/.claude\` or \`~/.claude.json\` — verify their target paths first or register manually with \`claude mcp add\`.
-- Git identity is per-directory (gitconfig includeIf). Remotes use per-account ssh aliases (e.g. \`github-work\`). NEVER run git with sudo.
+- Git identity is per-directory (gitconfig includeIf). Remotes use per-account ssh aliases (e.g. \`github-work\`). Don't run git with sudo: it leaves root-owned files in the repository and skips the per-account identity.
 - WSK lifecycle commands: \`wsk doctor\`, \`wsk fix-claude\`, \`wsk fix-git\`, \`wsk ai-update\`, \`wsk sync\`.
 ${ma_end}"
 
@@ -267,6 +358,8 @@ ${ma_end}"
       { print }
     ' "$md_file" > "$_tmp_sdd" && mv "$_tmp_sdd" "$md_file"
   fi
+
+  _patch_gentle_ai_prompt_text "$cfg_dir"
 
   # Append @RTK.md import if RTK.md exists in the same dir and the line is absent.
   if [[ -f "${cfg_dir}/RTK.md" ]] && ! grep -qF '@RTK.md' "$md_file" 2>/dev/null; then

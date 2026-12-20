@@ -603,3 +603,58 @@ MDEOF
   run grep -c 'keep this' "${cfg_dir}/CLAUDE.md"
   [ "$output" = "2" ]
 }
+
+# ---------------------------------------------------------------------------
+# gentle-ai prompt text — shouted and over-steering lines rewritten after sync
+# Fixtures are verbatim gentle-ai 3.7 output (tests/fixtures/gentle-ai), patched\n# once by the old WSK blocks.
+# ---------------------------------------------------------------------------
+@test "claude_md patch: rewrites gentle-ai prompt text in CLAUDE.md, output style and agents" {
+  local cfg_dir="${WSK_TEST_HOME}/.claude-prompt"
+  mkdir -p "$cfg_dir"
+  cp -R "${BATS_TEST_DIRNAME}/../fixtures/gentle-ai/." "$cfg_dir/"
+
+  _patch_gentle_ai_claude_md "$cfg_dir"
+
+  local md="${cfg_dir}/CLAUDE.md"
+  # Shouted headings and "discipline failure" framing are gone.
+  run grep -cE 'MANDATORY|discipline failure|routing defect|NEVER run git' "$md"
+  [ "$output" = "0" ]
+  # Mandatory delegation triggers become the subagent guidance with the cap of 5.
+  run grep -c 'Mandatory Delegation Triggers' "$md"
+  [ "$output" = "0" ]
+  grep -qF '### Delegating to subagents' "$md"
+  grep -qF 'never more than 5 at a time' "$md"
+  # The rule that contradicted the short-answer contract is removed; the contract stays.
+  run grep -c 'Always propose alternatives' "$md"
+  [ "$output" = "0" ]
+  grep -qF 'Do not present option menus' "$md"
+  # Safety rules are untouched.
+  grep -qF '## Remote operation authorization' "$md"
+  grep -qF "Don't run git with sudo" "$md"
+
+  local style="${cfg_dir}/output-styles/gentleman.md"
+  run grep -cE 'CRITICAL|STOP IMMEDIATELY|re-verify' "$style"
+  [ "$output" = "0" ]
+  grep -qF 'end your reply there and wait for the answer' "$style"
+
+  run grep -c 're-verify' "${cfg_dir}/agents/sdd-apply.md" "${cfg_dir}/agents/jd-judge-a.md"
+  [ "$(echo "$output" | grep -c ':0$')" = "2" ]
+  grep -qF '## Artifact Language Contract' "${cfg_dir}/agents/sdd-apply.md"
+  grep -qF -- '- Be adversarial: assume the code has bugs' "${cfg_dir}/agents/jd-judge-a.md"
+}
+
+@test "claude_md patch: prompt text rewrite is idempotent" {
+  local cfg_dir="${WSK_TEST_HOME}/.claude-prompt-twice"
+  mkdir -p "$cfg_dir"
+  cp -R "${BATS_TEST_DIRNAME}/../fixtures/gentle-ai/." "$cfg_dir/"
+
+  _patch_gentle_ai_claude_md "$cfg_dir"
+  local first
+  first="$(cat "${cfg_dir}/CLAUDE.md" "${cfg_dir}/output-styles/gentleman.md" "${cfg_dir}"/agents/*.md)"
+
+  _patch_gentle_ai_claude_md "$cfg_dir"
+  local second
+  second="$(cat "${cfg_dir}/CLAUDE.md" "${cfg_dir}/output-styles/gentleman.md" "${cfg_dir}"/agents/*.md)"
+
+  [[ "$first" == "$second" ]]
+}
