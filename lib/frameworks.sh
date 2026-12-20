@@ -515,7 +515,7 @@ install_ai_framework() {
       _enable_caveman_plugin "$acct"
     fi
 
-    # Bypass permissions overlay: always re-apply after reconfigure.
+    # Permissions overlay: always re-apply after reconfigure.
     _apply_claude_permissions "$acct"
 
     # MCP servers: restore only the servers that were registered before
@@ -935,8 +935,8 @@ run_fix_claude() {
   done
 
   # ---------------------------------------------------------------------------
-  # Bypass permissions overlay heal (per gentle-ai account)
-  # Ensures settings.json has the gentle-ai bypass permissions applied.
+  # Permissions overlay heal (per gentle-ai account)
+  # Ensures settings.json has the auto mode + deny guardrail overlay applied.
   # Idempotent — _apply_claude_permissions merges without overwriting unrelated keys.
   # ---------------------------------------------------------------------------
   ui_subhead "Permissions overlay (per gentle-ai account)"

@@ -289,7 +289,14 @@ _apply_claude_permissions() {
   local tmp
   tmp="$(mktemp)"
   # Deep-merge: overlay wins on conflict; existing keys not in overlay are kept.
-  jq -s '.[0] * .[1]' "$settings" "$overlay" > "$tmp" && mv "$tmp" "$settings"
+  # skipDangerousModePermissionPrompt was written by the old bypass overlay;
+  # with auto mode as the default it would only silence the bypass warning.
+  if ! jq -s '(.[0] * .[1]) | del(.skipDangerousModePermissionPrompt)' "$settings" "$overlay" > "$tmp"; then
+    rm -f "$tmp"
+    check_warn "${acct}: settings.json is not valid JSON — permissions overlay not applied"
+    return 0
+  fi
+  mv "$tmp" "$settings"
   check_pass "${acct}: permissions overlay applied"
 }
 
