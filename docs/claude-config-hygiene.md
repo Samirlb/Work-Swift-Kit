@@ -78,7 +78,7 @@ The command is **idempotent** — running it twice is always safe.
 ## What `_patch_gentle_ai_claude_md` does
 
 After every `gentle-ai install` or `gentle-ai sync`, WSK calls this function to
-ensure two things in the account's `CLAUDE.md`:
+ensure three things in the account's `CLAUDE.md` and prompt files:
 
 ### 1. Sub-Agent Context Minimalism block
 
@@ -87,7 +87,7 @@ marker-guarded block that enforces disciplined sub-agent context usage:
 
 ```
 <!-- WSK:SUBAGENT-CONTEXT-MINIMALISM:BEGIN -->
-## Sub-Agent Context Minimalism (MANDATORY)
+## Sub-Agent Context Minimalism
 ...
 <!-- WSK:SUBAGENT-CONTEXT-MINIMALISM:END -->
 ```
@@ -99,6 +99,25 @@ so it stays current. It is never duplicated.
 
 If `RTK.md` exists in the account dir, an `@RTK.md` import line is appended to
 `CLAUDE.md` (once — not duplicated on re-runs).
+
+### 3. gentle-ai prompt text rewrite (`_patch_gentle_ai_prompt_text`)
+
+Current Claude models over-apply emphasis written for older ones, so WSK
+rewrites a fixed set of gentle-ai lines after every sync:
+
+- `CLAUDE.md`: shouted headings (`MANDATORY`) and "discipline failure"
+  framing; the mandatory delegation triggers become plain subagent guidance
+  (at most 5 subagents at a time); the "Always propose alternatives" rule that
+  contradicts the short-answer contract is removed.
+- `output-styles/*.md`: the `CRITICAL` heading, the `STOP IMMEDIATELY` line,
+  and the re-verify ritual.
+- `agents/*.md`: the re-verify line repeated in every agent, and "be thorough"
+  in the judges.
+
+Each edit is an exact-string replacement. If gentle-ai changes its wording the
+edit is skipped instead of half-applied, so check the result after a gentle-ai
+upgrade. Safety rules (remote authorization, review mode, secrets) are never
+touched.
 
 ---
 
