@@ -95,24 +95,39 @@ teardown() {
   # Project secrets stay cwd-relative.
   echo "$deny" | grep -qxF 'Read(.env)'
   # Irreversible commands are denied in every permission mode.
-  echo "$deny" | grep -qxF 'Bash(git push --force*)'
-  echo "$deny" | grep -qxF 'Bash(git push * --force)'
+  echo "$deny" | grep -qxF 'Bash(git push --force)'
+  echo "$deny" | grep -qxF 'Bash(git push * --force *)'
   echo "$deny" | grep -qxF 'Bash(npm publish*)'
   echo "$deny" | grep -qxF 'Bash(gh pr merge*)'
   echo "$deny" | grep -qxF 'Bash(sudo git *)'
-  # --force-with-lease stays allowed: no rule ends in a bare --force* after a space.
-  ! echo "$deny" | grep -qxF 'Bash(git push *--force*)' || false
+  # --force-with-lease stays allowed: no git push rule puts a wildcard right
+  # after --force or -f, which would also match --force-with-lease.
+  ! echo "$deny" | grep -E '^Bash\(git push.*(--force|-f)\*' || false
 }
 
 @test "_apply_claude_permissions: replaces an old bypass overlay with auto mode" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
   mkdir -p "$cfg_dir"
-  printf '{"permissions":{"defaultMode":"bypassPermissions","deny":["Read(.ssh/*)"]}}\n' > "${cfg_dir}/settings.json"
+  printf '{"permissions":{"defaultMode":"bypassPermissions","deny":["Read(.ssh/*)"]},"skipDangerousModePermissionPrompt":true}\n' > "${cfg_dir}/settings.json"
 
   _run_iso_perms "work"
 
   [[ "$(jq -r '.permissions.defaultMode' "${cfg_dir}/settings.json")" == "auto" ]]
   ! jq -r '.permissions.deny[]' "${cfg_dir}/settings.json" | grep -qxF 'Read(.ssh/*)' || false
+  [[ "$(jq 'has("skipDangerousModePermissionPrompt")' "${cfg_dir}/settings.json")" == "false" ]]
+}
+
+@test "_apply_claude_permissions: invalid settings.json — warns and leaves the file untouched" {
+  local cfg_dir="$WSK_TEST_HOME/.claude-work"
+  mkdir -p "$cfg_dir"
+  printf '{"model": broken\n' > "${cfg_dir}/settings.json"
+
+  local out
+  out="$(_run_iso_perms "work")"
+
+  echo "$out" | grep -q 'not valid JSON'
+  ! echo "$out" | grep -q 'permissions overlay applied' || false
+  [[ "$(cat "${cfg_dir}/settings.json")" == '{"model": broken' ]]
 }
 
 # ===========================================================================
