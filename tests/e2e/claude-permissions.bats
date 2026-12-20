@@ -125,7 +125,7 @@ teardown() {
   local out
   out="$(_run_iso_perms "work")"
 
-  echo "$out" | grep -q 'not valid JSON'
+  echo "$out" | grep -q 'could not merge settings.json'
   ! echo "$out" | grep -q 'permissions overlay applied' || false
   [[ "$(cat "${cfg_dir}/settings.json")" == '{"model": broken' ]]
 }

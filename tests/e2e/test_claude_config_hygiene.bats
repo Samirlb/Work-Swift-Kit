@@ -606,7 +606,8 @@ MDEOF
 
 # ---------------------------------------------------------------------------
 # gentle-ai prompt text — shouted and over-steering lines rewritten after sync
-# Fixtures are verbatim gentle-ai 3.7 output (tests/fixtures/gentle-ai), patched\n# once by the old WSK blocks.
+# Fixtures are verbatim gentle-ai 3.7 output (tests/fixtures/gentle-ai), patched
+# once by the old WSK blocks.
 # ---------------------------------------------------------------------------
 @test "claude_md patch: rewrites gentle-ai prompt text in CLAUDE.md, output style and agents" {
   local cfg_dir="${WSK_TEST_HOME}/.claude-prompt"
@@ -628,7 +629,10 @@ MDEOF
   run grep -c 'Always propose alternatives' "$md"
   [ "$output" = "0" ]
   grep -qF 'Do not present option menus' "$md"
-  # Safety rules are untouched.
+  # No reference to the removed triggers is left behind.
+  run grep -ciE 'delegation triggers|these triggers' "$md"
+  [ "$output" = "0" ]
+  # Safety sections stay; the sudo rule keeps its meaning and gains its reason.
   grep -qF '## Remote operation authorization' "$md"
   grep -qF "Don't run git with sudo" "$md"
 
@@ -657,4 +661,16 @@ MDEOF
   second="$(cat "${cfg_dir}/CLAUDE.md" "${cfg_dir}/output-styles/gentleman.md" "${cfg_dir}"/agents/*.md)"
 
   [[ "$first" == "$second" ]]
+}
+
+@test "claude_md patch: warns when gentle-ai wording changed instead of half-rewriting" {
+  local cfg_dir="${WSK_TEST_HOME}/.claude-drift"
+  mkdir -p "$cfg_dir"
+  printf '<!-- gentle-ai:persona -->\n## Contextual Skill Loading (REQUIRED)\n\nnew upstream wording\n' > "${cfg_dir}/CLAUDE.md"
+
+  run _patch_gentle_ai_prompt_text "$cfg_dir"
+
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -q 'gentle-ai wording changed'
+  grep -qF '## Contextual Skill Loading (REQUIRED)' "${cfg_dir}/CLAUDE.md"
 }
