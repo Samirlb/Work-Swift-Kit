@@ -293,7 +293,7 @@ _apply_claude_permissions() {
   # with auto mode as the default it would only silence the bypass warning.
   if ! jq -s '(.[0] * .[1]) | del(.skipDangerousModePermissionPrompt)' "$settings" "$overlay" > "$tmp"; then
     rm -f "$tmp"
-    check_warn "${acct}: settings.json is not valid JSON — permissions overlay not applied"
+    check_warn "${acct}: jq could not merge settings.json with the overlay (invalid JSON?) — permissions overlay not applied"
     return 0
   fi
   mv "$tmp" "$settings"

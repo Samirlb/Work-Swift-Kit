@@ -182,7 +182,8 @@ PYEOF
 # contract, and a re-verify ritual repeated in every agent. gentle-ai
 # regenerates these files on every sync, so WSK re-applies the edits after it.
 # Each edit is an exact-string replacement: when gentle-ai changes its wording
-# the edit is skipped (no partial rewrite), and a second run is a no-op.
+# the edit is skipped with a warning (no partial rewrite), files are replaced
+# atomically, and a second run is a no-op.
 # Files: CLAUDE.md, output-styles/*.md, agents/*.md under <cfg_dir>.
 # Requires python3; skipped with a warning without it.
 # ---------------------------------------------------------------------------
@@ -193,7 +194,8 @@ _patch_gentle_ai_prompt_text() {
     return 0
   fi
 
-  python3 - "$cfg_dir" <<'PYEOF'
+  local _report
+  _report="$(python3 - "$cfg_dir" 2>&1 <<'PYEOF'
 import glob, os, sys
 
 cfg_dir = sys.argv[1]
@@ -209,6 +211,14 @@ CLAUDE_MD = [
      "`Skill` tool before replying."),
     ("### ODD protocol (MANDATORY, in this order, on every request)",
      "### ODD protocol (in this order)"),
+    ("Route each task through the smallest useful topology below, honoring its "
+     "mandatory delegation triggers, with the configured TDD mode",
+     "Route each task through the smallest useful topology below, with the "
+     "configured TDD mode"),
+    ("- These triggers never select SDD and never create SDD artifacts; they only "
+     "choose between direct inline and delegated direct inside the organic flow.",
+     "- Delegation never selects SDD and never creates SDD artifacts; it only "
+     "chooses between direct inline and delegated direct inside the organic flow."),
     ("""### Mandatory Delegation Triggers
 
 These triggers are mandatory, not advisory. When one fires, stop and delegate through the runtime's subagent mechanism before continuing; executing past a fired trigger inline is a routing defect even if the work succeeds. Delegation keeps the parent context thin enough to orchestrate; it does not slow the work down.
@@ -244,18 +254,37 @@ AGENTS = [
      "- Be adversarial: assume the code has bugs until proven otherwise."),
 ]
 
+def is_gentle_ai_claude_md(path, content):
+    return path.endswith("CLAUDE.md") and "<!-- gentle-ai:" in content
+
+
 def patch(path, replacements):
     try:
-        with open(path) as handle:
+        with open(path, encoding="utf-8") as handle:
             content = handle.read()
-    except OSError:
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"skipped {path}: {error}", file=sys.stderr)
         return
     patched = content
     for old, new in replacements:
-        patched = patched.replace(old, new)
-    if patched != content:
-        with open(path, "w") as handle:
+        if old in patched:
+            patched = patched.replace(old, new)
+        elif new and new not in patched and is_gentle_ai_claude_md(path, content):
+            # Neither the gentle-ai wording nor its rewrite is present: the
+            # wording changed upstream, so this edit no longer applies.
+            print(f"{path}: gentle-ai wording changed, edit skipped: {old[:60]!r}",
+                  file=sys.stderr)
+    if patched == content:
+        return
+    temporary = f"{path}.wsk-tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as handle:
             handle.write(patched)
+        os.replace(temporary, path)
+    except OSError as error:
+        print(f"skipped {path}: {error}", file=sys.stderr)
+        if os.path.exists(temporary):
+            os.remove(temporary)
 
 patch(os.path.join(cfg_dir, "CLAUDE.md"), CLAUDE_MD)
 for path in sorted(glob.glob(os.path.join(cfg_dir, "output-styles", "*.md"))):
@@ -263,6 +292,12 @@ for path in sorted(glob.glob(os.path.join(cfg_dir, "output-styles", "*.md"))):
 for path in sorted(glob.glob(os.path.join(cfg_dir, "agents", "*.md"))):
     patch(path, AGENTS)
 PYEOF
+)" || log_warn "gentle-ai prompt text patch failed in ${cfg_dir}"
+  local _line
+  while IFS= read -r _line; do
+    [[ -n "$_line" ]] && log_warn "$_line"
+  done <<< "$_report"
+  return 0
 }
 
 _patch_gentle_ai_claude_md() {
