@@ -373,7 +373,7 @@ install_ai_framework() {
       _patch_gentle_ai_commands "$cfg_dir"
       # Ensure CLAUDE.md contains WSK-managed content (minimalism block + @RTK.md).
       _patch_gentle_ai_claude_md "$cfg_dir"
-      # Apply gentle-ai bypass permissions overlay to settings.json.
+      # Apply the permissions overlay (auto mode + deny guardrails) to settings.json.
       _apply_claude_permissions "$acct"
       ;;
 
@@ -846,7 +846,7 @@ run_fix_claude() {
   # Ensures settings.json has the gentle-ai bypass permissions applied.
   # Idempotent — _apply_claude_permissions merges without overwriting unrelated keys.
   # ---------------------------------------------------------------------------
-  ui_subhead "Bypass permissions overlay (per gentle-ai account)"
+  ui_subhead "Permissions overlay (per gentle-ai account)"
   local _bp_acct _bp_fw _bp_env
   for _bp_acct in "${WSK_ACCOUNTS[@]+"${WSK_ACCOUNTS[@]}"}"; do
     _bp_env="${WSK_ACCOUNTS_DIR}/${_bp_acct}.env"

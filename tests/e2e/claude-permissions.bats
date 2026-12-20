@@ -72,34 +72,47 @@ teardown() {
 # _apply_claude_permissions — fresh apply
 # ===========================================================================
 
-@test "_apply_claude_permissions: settings.json absent — creates file with defaultMode=bypassPermissions" {
+@test "_apply_claude_permissions: settings.json absent — creates file with defaultMode=auto" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
 
   _run_iso_perms "work"
 
   [[ -f "${cfg_dir}/settings.json" ]]
-  grep -q 'bypassPermissions' "${cfg_dir}/settings.json"
-  grep -q '"defaultMode"' "${cfg_dir}/settings.json"
+  [[ "$(jq -r '.permissions.defaultMode' "${cfg_dir}/settings.json")" == "auto" ]]
 }
 
-@test "_apply_claude_permissions: fresh apply includes skipDangerousModePermissionPrompt=true" {
+@test "_apply_claude_permissions: deny rules anchor secrets to home and block irreversible commands" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
 
   _run_iso_perms "work"
 
-  [[ -f "${cfg_dir}/settings.json" ]]
-  grep -q 'skipDangerousModePermissionPrompt' "${cfg_dir}/settings.json"
+  local deny
+  deny="$(jq -r '.permissions.deny[]' "${cfg_dir}/settings.json")"
+  # Secrets under the home directory use ~/ so they match outside the cwd.
+  echo "$deny" | grep -qxF 'Read(~/.ssh/**)'
+  echo "$deny" | grep -qxF 'Read(~/.aws/credentials)'
+  ! echo "$deny" | grep -qxF 'Read(.ssh/*)' || false
+  # Project secrets stay cwd-relative.
+  echo "$deny" | grep -qxF 'Read(.env)'
+  # Irreversible commands are denied in every permission mode.
+  echo "$deny" | grep -qxF 'Bash(git push --force*)'
+  echo "$deny" | grep -qxF 'Bash(git push * --force)'
+  echo "$deny" | grep -qxF 'Bash(npm publish*)'
+  echo "$deny" | grep -qxF 'Bash(gh pr merge*)'
+  echo "$deny" | grep -qxF 'Bash(sudo git *)'
+  # --force-with-lease stays allowed: no rule ends in a bare --force* after a space.
+  ! echo "$deny" | grep -qxF 'Bash(git push *--force*)' || false
 }
 
-@test "_apply_claude_permissions: fresh apply includes deny array with at least one entry" {
+@test "_apply_claude_permissions: replaces an old bypass overlay with auto mode" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
+  mkdir -p "$cfg_dir"
+  printf '{"permissions":{"defaultMode":"bypassPermissions","deny":["Read(.ssh/*)"]}}\n' > "${cfg_dir}/settings.json"
 
   _run_iso_perms "work"
 
-  [[ -f "${cfg_dir}/settings.json" ]]
-  grep -q '"deny"' "${cfg_dir}/settings.json"
-  # The overlay has 24 entries; verify at least the .env guard is present.
-  grep -q 'Read(.env)' "${cfg_dir}/settings.json"
+  [[ "$(jq -r '.permissions.defaultMode' "${cfg_dir}/settings.json")" == "auto" ]]
+  ! jq -r '.permissions.deny[]' "${cfg_dir}/settings.json" | grep -qxF 'Read(.ssh/*)' || false
 }
 
 # ===========================================================================
@@ -135,7 +148,7 @@ teardown() {
   grep -q '"model"' "${cfg_dir}/settings.json"
   grep -q 'claude-opus-4-5' "${cfg_dir}/settings.json"
   # And permissions overlay is also present
-  grep -q 'bypassPermissions' "${cfg_dir}/settings.json"
+  [[ "$(jq -r '.permissions.defaultMode' "${cfg_dir}/settings.json")" == "auto" ]]
 }
 
 @test "_apply_claude_permissions: preserves pre-existing 'hooks' key in settings.json" {
@@ -147,7 +160,7 @@ teardown() {
 
   [[ -f "${cfg_dir}/settings.json" ]]
   grep -q '"hooks"' "${cfg_dir}/settings.json"
-  grep -q 'bypassPermissions' "${cfg_dir}/settings.json"
+  [[ "$(jq -r '.permissions.defaultMode' "${cfg_dir}/settings.json")" == "auto" ]]
 }
 
 # ===========================================================================
@@ -177,7 +190,7 @@ teardown() {
   echo "$output" | grep -qi "manually\|not available\|warn"
 }
 
-@test "_apply_claude_permissions: jq absent — bypassPermissions not written to settings.json" {
+@test "_apply_claude_permissions: jq absent — no permission mode written to settings.json" {
   local cfg_dir="$WSK_TEST_HOME/.claude-work"
 
   bash -c "
@@ -195,22 +208,22 @@ teardown() {
     _apply_claude_permissions work || true
   " 2>&1
 
-  # Without jq the settings.json should not contain bypassPermissions.
+  # Without jq the settings.json should not contain a permission mode.
   if [[ -f "${cfg_dir}/settings.json" ]]; then
-    ! grep -q 'bypassPermissions' "${cfg_dir}/settings.json"
+    ! grep -q 'defaultMode' "${cfg_dir}/settings.json"
   fi
 }
 
 # ===========================================================================
-# Doctor — bypass permissions pass/warn checks
+# Doctor — permissions overlay pass/warn checks
 # ===========================================================================
 
-@test "Doctor: bypass permissions — check_pass when defaultMode=bypassPermissions in settings.json" {
+@test "Doctor: permissions overlay — check_pass when settings.json has auto mode and home-anchored deny rules" {
   seed_account "work" "Work" "Dev" "dev@work.com" "devuser" "$HOME/projects" "id_work"
   mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
   echo "AI_FRAMEWORK=gentle-ai" >> "${WSK_ACCOUNTS_DIR}/work.env"
   mkdir -p "$HOME/.claude-work"
-  printf '{"permissions":{"defaultMode":"bypassPermissions","deny":[]},"skipDangerousModePermissionPrompt":true}\n' \
+  printf '{"permissions":{"defaultMode": "auto","deny":["Read(~/.ssh/**)"]}}\n' \
     > "$HOME/.claude-work/settings.json"
   stub_present gentle-ai
 
@@ -228,15 +241,16 @@ teardown() {
     export WSK_ACCOUNTS_DIR='${WSK_ACCOUNTS_DIR}'
   ")
 
-  echo "$out" | grep -q 'bypass permissions overlay applied'
+  echo "$out" | grep -q 'permissions overlay applied'
 }
 
-@test "Doctor: bypass permissions — check_warn when settings.json has no defaultMode" {
+@test "Doctor: permissions overlay — check_warn when settings.json still has the old bypass overlay" {
   seed_account "work" "Work" "Dev" "dev@work.com" "devuser" "$HOME/projects" "id_work"
   mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
   echo "AI_FRAMEWORK=gentle-ai" >> "${WSK_ACCOUNTS_DIR}/work.env"
   mkdir -p "$HOME/.claude-work"
-  printf '{"model":"claude-opus-4-5"}\n' > "$HOME/.claude-work/settings.json"
+  printf '{"permissions":{"defaultMode":"bypassPermissions","deny":["Read(.ssh/*)"]}}\n' \
+    > "$HOME/.claude-work/settings.json"
   stub_present gentle-ai
 
   local out
@@ -253,11 +267,11 @@ teardown() {
     export WSK_ACCOUNTS_DIR='${WSK_ACCOUNTS_DIR}'
   ")
 
-  echo "$out" | grep -q 'bypass permissions overlay missing'
+  echo "$out" | grep -q 'permissions overlay missing or outdated'
   echo "$out" | grep -q 'wsk fix-claude'
 }
 
-@test "Doctor: bypass permissions — no check emitted for non-gentle-ai account" {
+@test "Doctor: permissions overlay — no check emitted for non-gentle-ai account" {
   seed_account "work" "Work" "Dev" "dev@work.com" "devuser" "$HOME/projects" "id_work"
   mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
   echo "AI_FRAMEWORK=gsd" >> "${WSK_ACCOUNTS_DIR}/work.env"
@@ -278,5 +292,5 @@ teardown() {
     export WSK_ACCOUNTS_DIR='${WSK_ACCOUNTS_DIR}'
   ")
 
-  ! echo "$out" | grep -q 'bypass permissions overlay'
+  ! echo "$out" | grep -q 'permissions overlay'
 }

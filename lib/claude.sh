@@ -256,8 +256,10 @@ install_caveman() {
 
 # ---------------------------------------------------------------------------
 # _apply_claude_permissions <account>
-# Deep-merges the gentle-ai bypass permissions overlay into
+# Deep-merges the permissions overlay (auto mode + deny guardrails) into
 # ~/.claude-{acct}/settings.json. Creates the file as {} if absent.
+# Deny rules hold in every permission mode, so they guard secrets and
+# irreversible commands whether the session runs in auto or bypass mode.
 # Pre-existing settings keys not in the overlay are preserved; overlay wins
 # on conflict. Idempotent — merging twice yields an identical file.
 # Overlay path: ${WSK_DIR}/templates/claude-permissions-overlay.json
@@ -276,11 +278,11 @@ _apply_claude_permissions() {
   fi
 
   if ! command -v jq &>/dev/null; then
-    check_warn "${acct}: jq not available — apply gentle-ai bypass permissions manually"
+    check_warn "${acct}: jq not available — apply the permissions overlay manually"
     return 0
   fi
 
-  log_info "${acct}: applying gentle-ai bypass permissions (defaultMode=bypassPermissions + deny guardrails)"
+  log_info "${acct}: applying permissions overlay (defaultMode=auto + deny guardrails)"
 
   [[ -f "$settings" ]] || printf '{}\n' > "$settings"
 
@@ -288,7 +290,7 @@ _apply_claude_permissions() {
   tmp="$(mktemp)"
   # Deep-merge: overlay wins on conflict; existing keys not in overlay are kept.
   jq -s '.[0] * .[1]' "$settings" "$overlay" > "$tmp" && mv "$tmp" "$settings"
-  check_pass "${acct}: gentle-ai bypass permissions applied"
+  check_pass "${acct}: permissions overlay applied"
 }
 
 # ---------------------------------------------------------------------------
