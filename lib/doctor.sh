@@ -355,7 +355,11 @@ _run_doctor_output() {
       # The expected mode is auto unless the account chose another one.
       local _tool_mode
       _tool_mode="$(grep '^CLAUDE_PERMISSION_MODE=' "$_tool_env" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
-      _tool_mode="${_tool_mode:-auto}"
+      # Same rule as _account_permission_mode: an unknown value falls back to auto.
+      case "$_tool_mode" in
+        auto|default|acceptEdits|plan|dontAsk|bypassPermissions) ;;
+        *) _tool_mode="auto" ;;
+      esac
       if [[ -f "$_settings" ]] && grep -q "\"defaultMode\": *\"${_tool_mode}\"" "$_settings" 2>/dev/null \
          && grep -qF 'Read(~/.ssh/**)' "$_settings" 2>/dev/null; then
         check_pass "${_tool_acct}: permissions overlay applied"
