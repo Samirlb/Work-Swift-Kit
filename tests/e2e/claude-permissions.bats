@@ -131,6 +131,38 @@ teardown() {
 }
 
 # ===========================================================================
+# _apply_claude_permissions — per-account permission mode
+# ===========================================================================
+
+@test "_apply_claude_permissions: account with CLAUDE_PERMISSION_MODE=bypassPermissions keeps bypass and the deny rules" {
+  local cfg_dir="$WSK_TEST_HOME/.claude-local"
+  mkdir -p "$WSK_ACCOUNTS_DIR"
+  printf 'AI_FRAMEWORK=gentle-ai\nCLAUDE_PERMISSION_MODE=bypassPermissions\n' > "$WSK_ACCOUNTS_DIR/local.env"
+
+  _run_iso_perms "local"
+  _run_iso_perms "local"
+
+  [[ "$(jq -r '.permissions.defaultMode' "${cfg_dir}/settings.json")" == "bypassPermissions" ]]
+  [[ "$(jq -r '.skipDangerousModePermissionPrompt' "${cfg_dir}/settings.json")" == "true" ]]
+  jq -r '.permissions.deny[]' "${cfg_dir}/settings.json" | grep -qxF 'Read(~/.ssh/**)'
+  # Other accounts keep auto.
+  _run_iso_perms "work"
+  [[ "$(jq -r '.permissions.defaultMode' "$WSK_TEST_HOME/.claude-work/settings.json")" == "auto" ]]
+}
+
+@test "_apply_claude_permissions: unknown CLAUDE_PERMISSION_MODE warns and falls back to auto" {
+  local cfg_dir="$WSK_TEST_HOME/.claude-work"
+  mkdir -p "$WSK_ACCOUNTS_DIR"
+  printf 'CLAUDE_PERMISSION_MODE=yolo\n' > "$WSK_ACCOUNTS_DIR/work.env"
+
+  local out
+  out="$(_run_iso_perms "work")"
+
+  echo "$out" | grep -q 'CLAUDE_PERMISSION_MODE=yolo is not a Claude Code permission mode'
+  [[ "$(jq -r '.permissions.defaultMode' "${cfg_dir}/settings.json")" == "auto" ]]
+}
+
+# ===========================================================================
 # _apply_claude_permissions — idempotency
 # ===========================================================================
 
@@ -284,6 +316,32 @@ teardown() {
 
   echo "$out" | grep -q 'permissions overlay missing or outdated'
   echo "$out" | grep -q 'wsk fix-claude'
+}
+
+@test "Doctor: permissions overlay — check_pass for an account that chose bypassPermissions" {
+  seed_account "work" "Work" "Dev" "dev@work.com" "devuser" "$HOME/projects" "id_work"
+  mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
+  printf 'AI_FRAMEWORK=gentle-ai\nCLAUDE_PERMISSION_MODE=bypassPermissions\n' >> "${WSK_ACCOUNTS_DIR}/work.env"
+  mkdir -p "$HOME/.claude-work"
+  printf '{"permissions":{"defaultMode": "bypassPermissions","deny":["Read(~/.ssh/**)"]}}\n' \
+    > "$HOME/.claude-work/settings.json"
+  stub_present gentle-ai
+
+  local out
+  out=$(_run_doctor_iso "
+    load_accounts() {
+      WSK_ACCOUNTS=(work)
+      export WSK_ACCOUNTS
+    }
+    ui_section()  { true; }
+    ui_subhead()  { printf '\n%s\n' \"\$1\"; }
+    gh()          { return 1; }
+    export WSK_OS=macos
+    export WSK_PKG_MGR=brew
+    export WSK_ACCOUNTS_DIR='${WSK_ACCOUNTS_DIR}'
+  ")
+
+  echo "$out" | grep -q 'permissions overlay applied'
 }
 
 @test "Doctor: permissions overlay — no check emitted for non-gentle-ai account" {

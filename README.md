@@ -140,7 +140,7 @@ Each switcher swaps the active `gh` user, sets `CLAUDE_CONFIG_DIR` to `~/.claude
 
 Re-running `wsk ai` is idempotent — existing framework choices are preserved.
 
-For `gentle-ai` accounts, `wsk ai` (and `wsk fix-claude`) also applies the **permissions overlay** to `~/.claude-{account}/settings.json`: sets `defaultMode=auto` (a classifier reviews each action instead of skipping every prompt) and writes a deny list. The deny rules hold in every permission mode: they block secrets (`.env`, `~/.ssh/**`, `~/.aws/credentials`, keychains, keys) and irreversible commands (force push, `npm publish`, `vercel --prod`, `gh pr merge`, `terraform destroy`, `sudo git`). Run those yourself from the prompt with `!`. `wsk doctor` warns if the overlay is missing or still the old bypass one.
+For `gentle-ai` accounts, `wsk ai` (and `wsk fix-claude`) also applies the **permissions overlay** to `~/.claude-{account}/settings.json`: sets `defaultMode=auto` (a classifier reviews each action instead of skipping every prompt) and writes a deny list. The deny rules hold in every permission mode: they block secrets (`.env`, `~/.ssh/**`, `~/.aws/credentials`, keychains, keys) and irreversible commands (force push, `npm publish`, `vercel --prod`, `gh pr merge`, `terraform destroy`, `sudo git`). Run those yourself from the prompt with `!`. To keep another mode for one account (auto mode needs a Claude model, so a profile that runs local models cannot use it), add `CLAUDE_PERMISSION_MODE=bypassPermissions` (or `default`, `acceptEdits`, `plan`, `dontAsk`) to `~/.config/wsk/accounts/<account>.env`; the deny list still applies. `wsk doctor` warns if the overlay is missing, still the old bypass one, or not in the account's mode.
 
 ### Keeping gentle-ai in sync
 
