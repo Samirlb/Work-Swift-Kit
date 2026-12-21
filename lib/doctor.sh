@@ -343,8 +343,8 @@ _run_doctor_output() {
       check_warn "${_tool_acct}: caveman installed twice (plugin + manual hooks) — remove manual hook entries from settings.json"
     fi
 
-    # Permissions overlay check (gentle-ai accounts only): auto mode plus the
-    # home-anchored deny guardrails. A profile still on the old overlay (bypass
+    # Permissions overlay check (gentle-ai accounts only): the account's mode
+    # (auto, or its CLAUDE_PERMISSION_MODE) plus the home-anchored deny guardrails. A profile still on the old overlay (bypass
     # mode, cwd-relative ~/.ssh rule) is reported as outdated.
     local _tool_fw=""
     local _tool_env="${WSK_ACCOUNTS_DIR}/${_tool_acct}.env"
@@ -352,7 +352,11 @@ _run_doctor_output() {
       _tool_fw="$(grep '^AI_FRAMEWORK=' "$_tool_env" 2>/dev/null | cut -d= -f2- || true)"
     fi
     if [[ "$_tool_fw" == "gentle-ai" ]]; then
-      if [[ -f "$_settings" ]] && grep -q '"defaultMode": *"auto"' "$_settings" 2>/dev/null \
+      # The expected mode is auto unless the account chose another one.
+      local _tool_mode
+      _tool_mode="$(grep '^CLAUDE_PERMISSION_MODE=' "$_tool_env" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+      _tool_mode="${_tool_mode:-auto}"
+      if [[ -f "$_settings" ]] && grep -q "\"defaultMode\": *\"${_tool_mode}\"" "$_settings" 2>/dev/null \
          && grep -qF 'Read(~/.ssh/**)' "$_settings" 2>/dev/null; then
         check_pass "${_tool_acct}: permissions overlay applied"
       else

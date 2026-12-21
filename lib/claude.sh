@@ -255,9 +255,36 @@ install_caveman() {
 }
 
 # ---------------------------------------------------------------------------
+# _account_permission_mode <account>
+# Prints the permission mode for an account: CLAUDE_PERMISSION_MODE from
+# accounts/<account>.env when it names a Claude Code mode, else "auto".
+# Use it for an account whose model has no auto mode, such as a profile that
+# runs local models: CLAUDE_PERMISSION_MODE=bypassPermissions.
+# Warnings go to stderr so command substitution captures only the mode.
+# ---------------------------------------------------------------------------
+_account_permission_mode() {
+  local acct="$1"
+  local env_file="${WSK_ACCOUNTS_DIR:-${HOME}/.config/wsk/accounts}/${acct}.env"
+  local mode=""
+  if [[ -f "$env_file" ]]; then
+    mode="$(grep '^CLAUDE_PERMISSION_MODE=' "$env_file" 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+  fi
+  case "$mode" in
+    "") printf 'auto\n' ;;
+    auto|default|acceptEdits|plan|dontAsk|bypassPermissions) printf '%s\n' "$mode" ;;
+    *)
+      check_warn "${acct}: CLAUDE_PERMISSION_MODE=${mode} is not a Claude Code permission mode — using auto" >&2
+      printf 'auto\n'
+      ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------
 # _apply_claude_permissions <account>
 # Deep-merges the permissions overlay (auto mode + deny guardrails) into
 # ~/.claude-{acct}/settings.json. Creates the file as {} if absent.
+# The account's CLAUDE_PERMISSION_MODE (see _account_permission_mode)
+# replaces auto; bypassPermissions also skips its startup warning.
 # Deny rules hold in every permission mode, so they guard secrets and
 # irreversible commands whether the session runs in auto or bypass mode.
 # Pre-existing settings keys not in the overlay are preserved; overlay wins
@@ -282,16 +309,24 @@ _apply_claude_permissions() {
     return 0
   fi
 
-  log_info "${acct}: applying permissions overlay (defaultMode=auto + deny guardrails)"
+  local mode
+  mode="$(_account_permission_mode "$acct")"
+  log_info "${acct}: applying permissions overlay (defaultMode=${mode} + deny guardrails)"
 
   [[ -f "$settings" ]] || printf '{}\n' > "$settings"
 
   local tmp
   tmp="$(mktemp)"
   # Deep-merge: overlay wins on conflict; existing keys not in overlay are kept.
-  # skipDangerousModePermissionPrompt was written by the old bypass overlay;
-  # with auto mode as the default it would only silence the bypass warning.
-  if ! jq -s '(.[0] * .[1]) | del(.skipDangerousModePermissionPrompt)' "$settings" "$overlay" > "$tmp"; then
+  # skipDangerousModePermissionPrompt only matters in bypass mode: it is kept
+  # for an account that chose bypass and removed for every other mode.
+  if ! jq -s --arg mode "$mode" '
+      (.[0] * .[1])
+      | .permissions.defaultMode = $mode
+      | if $mode == "bypassPermissions"
+        then .skipDangerousModePermissionPrompt = true
+        else del(.skipDangerousModePermissionPrompt) end
+    ' "$settings" "$overlay" > "$tmp"; then
     rm -f "$tmp"
     check_warn "${acct}: jq could not merge settings.json with the overlay (invalid JSON?) — permissions overlay not applied"
     return 0
