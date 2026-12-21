@@ -344,6 +344,32 @@ teardown() {
   echo "$out" | grep -q 'permissions overlay applied'
 }
 
+@test "Doctor: permissions overlay — unknown CLAUDE_PERMISSION_MODE expects auto, like the overlay" {
+  seed_account "work" "Work" "Dev" "dev@work.com" "devuser" "$HOME/projects" "id_work"
+  mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
+  printf 'AI_FRAMEWORK=gentle-ai\nCLAUDE_PERMISSION_MODE=yolo\n' >> "${WSK_ACCOUNTS_DIR}/work.env"
+  mkdir -p "$HOME/.claude-work"
+  printf '{"permissions":{"defaultMode": "auto","deny":["Read(~/.ssh/**)"]}}\n' \
+    > "$HOME/.claude-work/settings.json"
+  stub_present gentle-ai
+
+  local out
+  out=$(_run_doctor_iso "
+    load_accounts() {
+      WSK_ACCOUNTS=(work)
+      export WSK_ACCOUNTS
+    }
+    ui_section()  { true; }
+    ui_subhead()  { printf '\n%s\n' \"\$1\"; }
+    gh()          { return 1; }
+    export WSK_OS=macos
+    export WSK_PKG_MGR=brew
+    export WSK_ACCOUNTS_DIR='${WSK_ACCOUNTS_DIR}'
+  ")
+
+  echo "$out" | grep -q 'permissions overlay applied'
+}
+
 @test "Doctor: permissions overlay — no check emitted for non-gentle-ai account" {
   seed_account "work" "Work" "Dev" "dev@work.com" "devuser" "$HOME/projects" "id_work"
   mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/id_work"
